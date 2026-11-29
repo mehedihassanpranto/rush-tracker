@@ -6,15 +6,22 @@
 /** The Meta sync runs daily; a little slack for a late cron before "stale". */
 export const CRON_STALE_HOURS = 26
 
+/** The Meta Due check runs hourly (000070); three missed runs is "stale". */
+export const META_DUE_CRON_STALE_HOURS = 3
+
 /** Alert this many days before a Meta token (or its data access) expires. */
 export const TOKEN_EXPIRY_WARN_DAYS = 7
 
 export type CronFreshness = 'ok' | 'stale' | 'never'
 
-export function cronFreshness(lastSuccessAt: string | null, now: Date = new Date()): CronFreshness {
+export function cronFreshness(
+  lastSuccessAt: string | null,
+  now: Date = new Date(),
+  staleHours: number = CRON_STALE_HOURS,
+): CronFreshness {
   if (!lastSuccessAt) return 'never'
   const ageHours = (now.getTime() - new Date(lastSuccessAt).getTime()) / 3_600_000
-  return ageHours > CRON_STALE_HOURS ? 'stale' : 'ok'
+  return ageHours > staleHours ? 'stale' : 'ok'
 }
 
 export type TokenState = 'not_configured' | 'ok' | 'expiring' | 'invalid' | 'unknown'

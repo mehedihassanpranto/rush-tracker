@@ -5,8 +5,7 @@ import { Loader2, RefreshCw } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { checkTokensNowFn, getSystemHealthFn } from '@/server/platform/health.fns'
-import type { SystemHealth } from '@/server/platform/health.fns'
-import { CRON_STALE_HOURS } from '@/lib/monitoring/health'
+import type { CronHealth } from '@/server/platform/health.fns'
 import type { TokenState } from '@/lib/monitoring/health'
 import { PageHeader } from '@/components/shared/page-header'
 import { Badge } from '@/components/ui/badge'
@@ -93,7 +92,7 @@ function HealthPage() {
     <div>
       <PageHeader
         title="System health"
-        description="The daily background job, Meta token status, and recent server errors. Problems are also sent to platform admins in-app and on Telegram."
+        description="The background jobs, Meta token status, and recent server errors. Problems are also sent to platform admins in-app and on Telegram."
       />
       {isLoading && <Skeleton className="h-64 w-full" />}
       {error && (
@@ -103,7 +102,20 @@ function HealthPage() {
       )}
       {data && (
         <div className="space-y-6">
-          <CronCard cron={data.cron} />
+          <CronCard
+            cron={data.cron}
+            title="Daily Meta sync"
+            path="/api/cron/meta-sync"
+            cadence="daily"
+            stops="Meta names, disabled-account and low-balance alerts, spend-cap retries and these health checks all stop."
+          />
+          <CronCard
+            cron={data.metaDueCron}
+            title="Hourly Meta Due check"
+            path="/api/cron/meta-due"
+            cadence="every hour"
+            stops="Telegram stops hearing when an account's Meta Due reaches $50, $100, $150 …, and the Meta figures in the lists are only as fresh as the daily sync."
+          />
 
           <Card className="p-0">
             <CardHeader className="px-6 pt-6">
@@ -202,24 +214,35 @@ function HealthPage() {
   )
 }
 
-function CronCard({ cron }: { cron: SystemHealth['cron'] }) {
+function CronCard({
+  cron,
+  title,
+  path,
+  cadence,
+  stops,
+}: {
+  cron: CronHealth
+  title: string
+  path: string
+  cadence: string
+  /** What breaks while it isn't running. */
+  stops: string
+}) {
   const last = cron.last_run
   const hosts = [...new Set(cron.recent.map((r) => r.host).filter(Boolean))]
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">Daily Meta sync</CardTitle>
+        <CardTitle className="text-base">{title}</CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
         {cron.freshness !== 'ok' && (
           <p className="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-900 dark:border-red-900 dark:bg-red-950 dark:text-red-200">
             {cron.freshness === 'never'
               ? 'No successful run has been recorded yet.'
-              : `No successful run in over ${CRON_STALE_HOURS} hours.`}{' '}
-            Check that the hosting cron calls <code>/api/cron/meta-sync</code> daily with the
-            CRON_SECRET header (docs/DEPLOYMENT-HOSTINGER.md §5). Without it, Meta names,
-            disabled-account and low-balance alerts, spend-cap retries and these health
-            checks all stop.
+              : `No successful run in over ${cron.stale_hours} hours.`}{' '}
+            Check that the hosting cron calls <code>{path}</code> {cadence} with the
+            CRON_SECRET header (docs/DEPLOYMENT-HOSTINGER.md §5). Without it, {stops}
           </p>
         )}
         <dl className="grid gap-4 sm:grid-cols-3">

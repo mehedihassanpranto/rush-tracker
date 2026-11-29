@@ -6,6 +6,33 @@ changes — see the "Changelog convention" note in `CLAUDE.md`.
 
 ---
 
+## 2026-11-29
+
+**Meta Due alerts (migration 000070).** The owner asked for Meta Due to turn
+red from $50 and for a Telegram message each time it reaches $50, $100,
+$150 …
+- Red mark: `META_DUE_THRESHOLD` 100 → 50 (lists, client page, the double
+  bell and the red rail in the agency list).
+- Alerts: `meta_due_alerted_step` on `ad_accounts` remembers the last $50 step
+  sent. `refreshMetaSnapshots()` — the only writer of `meta_balance` — checks
+  each account after saving its figures (`meta-due-alert.service.ts`): a climb
+  to a new step sends `meta.due_high` once (a jump over several steps names
+  the highest); a drop (Meta charged the bill) lowers the step quietly, so the
+  next climb alerts again. A compare-and-set on the old step means two
+  refreshes at once send one message. USD only, like every Meta threshold.
+- Who hears it: whoever pays Meta — the platform's chat for a pool account
+  (whichever agency holds it), the owning agency's chat for its own. It can
+  be muted per chat like any other event.
+- New hourly job `/api/cron/meta-due` (same CRON_SECRET) re-reads every linked
+  account so alerts arrive within the hour, not at the nightly sync. Display
+  figures only; the spend journal keeps its own cursor and stays nightly.
+  Needs its own hPanel cron entry (DEPLOYMENT-HOSTINGER.md §5). System health
+  shows it as a second card (stale after 3 h); a failed run alerts once.
+- The column starts at 0, so the first check after release reports accounts
+  already over $50 once, at their current step.
+- Tests: step rules (unit), compare-and-set race, routing and re-arming
+  (live, staging), red mark + cron guard + health card (e2e).
+
 ## 2026-11-28
 
 **Client team permissions (migration 000069).** The client-portal half of

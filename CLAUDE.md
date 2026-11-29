@@ -217,8 +217,12 @@ short; detail belongs in the changelog.
     snapshot columns (`refreshMetaSnapshots()`), display only, never a limit.
   - Money comparisons are USD-only, no FX; threshold alerts check
     `currency === 'USD'` (`LOW_BALANCE_THRESHOLD` ≤ 60, `META_DUE_THRESHOLD`
-    100, `src/lib/meta/thresholds.ts`). Format Meta money with
+    50, `src/lib/meta/thresholds.ts`). Format Meta money with
     `formatCurrencyAmount()`, not `formatUsd`/`formatBdt`.
+  - Meta Due alerts (000070) fire from `refreshMetaSnapshots()` at each new
+    $50 step (`meta_due_alerted_step`, compare-and-set) — any new writer of
+    `meta_balance` must go through it. Hourly `/api/cron/meta-due` has its
+    own hPanel entry.
   - Dashboard spend is Meta Insights per day (`meta_daily_spend`, 000067,
     `fetchMetaDailySpend`: spend in MAJOR units, account timezone), refreshed
     nightly + on demand — display only, never a limit or the platform's books.
