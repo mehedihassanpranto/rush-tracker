@@ -158,7 +158,7 @@ function AdAccountsPage() {
             <TableRow>
               <TableHead>Code</TableHead>
               <TableHead>Name</TableHead>
-              <TableHead>Platform</TableHead>
+              <TableHead className="hidden 2xl:table-cell">Platform</TableHead>
               <TableHead>Current client</TableHead>
               <TableHead className="text-right">Current balance</TableHead>
               <TableHead className="text-right">Per USD</TableHead>
@@ -197,11 +197,11 @@ function AdAccountsPage() {
                 key={account.id}
                 className={railClassName(accountHealth(balance))}
               >
-                <TableCell className="num text-xs">
+                <TableCell className="font-mono text-xs">
                   {account.account_code}
                 </TableCell>
-                <TableCell>
-                  <div className="flex items-center gap-1.5">
+                <TableCell className="min-w-48 whitespace-normal">
+                  <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
                     <Link
                       to="/agency/ad-accounts/$accountId"
                       params={{ accountId: account.id }}
@@ -240,7 +240,7 @@ function AdAccountsPage() {
                     )}
                   </div>
                 </TableCell>
-                <TableCell className="text-muted-foreground">
+                <TableCell className="hidden text-muted-foreground 2xl:table-cell">
                   {account.platform}
                 </TableCell>
                 <TableCell className="text-muted-foreground">

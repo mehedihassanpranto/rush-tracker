@@ -271,7 +271,10 @@ short; detail belongs in the changelog.
   (`src/routes/{platform,agency,client}/route.tsx`) guard on it.
 - CSS: global element rules go in `@layer base`, or they beat Tailwind
   utilities. Dark mode is `[data-theme="dark"]`. Use the shared `StatCard`
-  (hints above the value), `.num` for figures, `StatusRail`.
+  (headline figures, hints above the value), `StatStrip` (secondary
+  figures in one card), `.num` for figures (sans + tabular digits since
+  2026-11-30, not mono — codes use `font-mono`), `StatusRail`. Blue is for
+  clickable things only. Pages outside the app areas use `AuthShell`.
 - Migrations: never edit an applied one — add a corrective one. A new enum
   value needs its own migration before use; changing an RPC's signature needs
   drop + recreate. The CLI's migration history is in sync with production —

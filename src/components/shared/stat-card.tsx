@@ -23,6 +23,7 @@ export function StatCard({
   valueClassName,
   loading = false,
   highlight = false,
+  className,
 }: {
   label: string
   value: React.ReactNode
@@ -30,13 +31,23 @@ export function StatCard({
   hint?: string
   valueClassName?: string
   loading?: boolean
-  /** The headline figure of its row (e.g. Amount Payable) — a primary ring. */
+  /** The headline figure of its row (e.g. Amount Payable): a larger figure
+   * and a stronger label. Not a blue ring — blue is for things you can click
+   * (2026-11-30). */
   highlight?: boolean
+  className?: string
 }) {
   return (
-    <Card className={cn('gap-0 py-0', highlight && 'ring-2 ring-primary/60')}>
+    <Card className={cn('gap-0 py-0', className)}>
       <div className="flex h-full flex-col p-4">
-        <p className="text-sm leading-snug text-muted-foreground">{label}</p>
+        <p
+          className={cn(
+            'text-sm leading-snug',
+            highlight ? 'font-medium text-foreground' : 'text-muted-foreground',
+          )}
+        >
+          {label}
+        </p>
         {hint && (
           <p className="mt-1 text-xs leading-snug text-muted-foreground/80">
             {hint}
@@ -47,11 +58,12 @@ export function StatCard({
             sibling and warns. */}
         <div
           className={cn(
-            'num mt-auto pt-4 text-2xl font-semibold tracking-tight',
+            'num mt-auto pt-4 font-semibold tracking-tight',
+            highlight ? 'text-3xl' : 'text-2xl',
             valueClassName,
           )}
         >
-          {loading ? <Skeleton className="h-7 w-24" /> : value}
+          {loading ? <Skeleton className={highlight ? 'h-9 w-28' : 'h-7 w-24'} /> : value}
         </div>
       </div>
     </Card>

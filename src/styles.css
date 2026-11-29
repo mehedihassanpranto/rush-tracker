@@ -1,4 +1,8 @@
 @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap');
+/* Just the taka sign (৳, U+09F3) — IBM Plex Sans has no glyph for it, so
+ * every OS drew it from a different fallback font. Subset to that one
+ * character (a few hundred bytes). */
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+Bengali:wght@400;500;600&text=%E0%A7%B3&display=swap');
 @import 'tailwindcss';
 @plugin '@tailwindcss/typography';
 
@@ -20,7 +24,7 @@
  * never reused as a decorative accent.
  */
 :root {
-  --font-sans: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: 'IBM Plex Sans', 'Noto Sans Bengali', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
   --brand-ink: #10151f;
@@ -147,7 +151,7 @@
 }
 
 @theme inline {
-  --font-sans: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: 'IBM Plex Sans', 'Noto Sans Bengali', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -240,13 +244,15 @@ body {
   }
 }
 
-/* Every dollar amount, percentage, and count in the UI renders in this —
- * tabular-nums so figures align in columns, monospace so they read as
- * "data" distinct from surrounding prose (spec: finance-grade, not generic
- * SaaS). Apply via className="num" or the <Num> component. */
+/* Every dollar amount, percentage, and count in the UI renders in this.
+ * Tabular figures (every digit the same width) so columns of money line up.
+ * Owner's call 2026-11-30: the main sans face, not IBM Plex Mono — the
+ * typewriter figures read heavy and the ৳ sign never matched them. Apply via
+ * className="num" or the <Num> component. */
 .num {
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
 }
 
 /* Signature "status rail": a 3px left border encoding budget/payment health

@@ -12,26 +12,29 @@ export function SectionCard({
   children: React.ReactNode
 }) {
   return (
-    <Card>
-      <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+    <Card className="gap-2 py-5">
+      <CardHeader className="flex flex-row items-center justify-between space-y-0 px-5">
         <CardTitle className="text-base">{title}</CardTitle>
         {viewAll && (
           <Link
             {...viewAll}
-            className="text-xs text-primary underline-offset-4 hover:underline"
+            className="text-sm text-primary underline-offset-4 hover:underline"
           >
             View all
           </Link>
         )}
       </CardHeader>
-      <CardContent>{children}</CardContent>
+      <CardContent className="px-5">{children}</CardContent>
     </Card>
   )
 }
 
+/** A quiet one-liner — an empty panel shouldn't be the tallest thing on the page. */
 export function EmptyState({ text }: { text: string }) {
   return (
-    <div className="py-6 text-center text-sm text-muted-foreground">{text}</div>
+    <div className="rounded-md bg-muted/50 px-3 py-3 text-center text-sm text-muted-foreground">
+      {text}
+    </div>
   )
 }
 

@@ -6,6 +6,36 @@ changes — see the "Changelog convention" note in `CLAUDE.md`.
 
 ---
 
+## 2026-11-30
+
+**UI refresh (no migration).** The owner asked to make the UI better; after
+an audit of all three areas (light, dark, phone) they chose all four fixes:
+- **Tables fit the screen.** At a 1366px laptop width the Clients and Ad
+  Accounts tables hid their Status/Threshold columns behind a sideways
+  scroll. Column headings may now wrap to two lines (`table.tsx`), client
+  and account names wrap, and the Ad Accounts "Platform" column (META for
+  every account) shows only on very wide screens. Every main list in all
+  three areas now fits at 1366px.
+- **Clearer dashboards.** The headline cards (Net Receivable, Amount
+  Payable, USD spent) no longer wear a blue ring — blue is for things you
+  can click — they get a larger figure instead. Secondary counts and
+  totals moved into one `StatStrip` card (agency: 5 counts that link to
+  their pages, pending queues in amber; client: 6 figures; the client page's
+  financial summary). Empty panels shrank to a one-line note. On a phone the
+  headline figure is full width with the other two side by side, so the
+  client dashboard went from ~2,800px to ~1,800px tall.
+- **Cleaner numbers.** `.num` uses IBM Plex Sans with tabular digits
+  instead of IBM Plex Mono (owner's call — reverses the earlier "financial
+  ledger" choice), and the ৳ sign comes from a one-character Noto Sans
+  Bengali subset so it matches on every OS. Reference codes (client,
+  account, request and transfer numbers) stay in the mono face.
+- **Brand & sign-in.** A logo mark (`src/components/brand/logo.tsx`, also
+  the browser-tab icon) in the top bar and mobile menu. Every page outside
+  the app areas (sign in, forgot/reset password, two-factor, email
+  confirmation) uses one `AuthShell`: a dark brand panel beside the form
+  from lg up, the logo above the card on a phone. Forms are unchanged
+  (`method="post"` kept).
+
 ## 2026-11-29
 
 **Meta Due alerts (migration 000070).** The owner asked for Meta Due to turn

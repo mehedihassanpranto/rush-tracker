@@ -8,7 +8,9 @@ import {
 } from '@/server/dashboard/dashboard.fns'
 import type { AdminDashboardStats } from '@/server/dashboard/dashboard.fns'
 import { formatBdt, formatUsd } from '@/lib/money/money'
-import { StatCard } from '@/components/shared/stat-card'
+import { hasPermission } from '@/lib/auth/types'
+import { agencyPagePermission } from '@/lib/permissions/agency-roles'
+import { StatStrip } from '@/components/shared/stat-strip'
 import { NetDueCards } from '@/components/shared/net-due-cards'
 import { agencyNetReceivableFn } from '@/server/finance/net-due.fns'
 import { PeriodSection } from '@/components/dashboard/period-section'
@@ -24,17 +26,23 @@ export const Route = createFileRoute('/agency/')({
 })
 
 type StatKey = keyof AdminDashboardStats
-type Money = 'bdt' | 'usd'
 
-const SUMMARY_CARDS: Array<{ label: string; stat: StatKey; money?: Money }> = [
-  { label: 'Total Clients', stat: 'totalClients' },
-  { label: 'Active Ad Accounts', stat: 'activeAccounts' },
-  { label: 'Available Ad Accounts', stat: 'availableAccounts' },
-  { label: 'Pending Limit Requests', stat: 'pendingLimitRequests' },
-  { label: 'Pending Payment Verifications', stat: 'pendingPaymentVerifications' },
+/** The counts strip; a pending queue with work in it is marked. */
+const SUMMARY: Array<{ label: string; stat: StatKey; to: string; queue?: boolean }> = [
+  { label: 'Total clients', stat: 'totalClients', to: '/agency/clients' },
+  { label: 'Active ad accounts', stat: 'activeAccounts', to: '/agency/ad-accounts' },
+  { label: 'Available ad accounts', stat: 'availableAccounts', to: '/agency/ad-accounts' },
+  { label: 'Pending limit requests', stat: 'pendingLimitRequests', to: '/agency/limit-requests', queue: true },
+  { label: 'Payments to verify', stat: 'pendingPaymentVerifications', to: '/agency/payments', queue: true },
 ]
 
 function AdminDashboard() {
+  const { user } = Route.useRouteContext()
+  // A figure links to its page only when this login's role opens it.
+  const canOpen = (path: string) => {
+    const permission = agencyPagePermission(path)
+    return permission === null || hasPermission(user, permission)
+  }
   const getStats = useServerFn(adminDashboardStatsFn)
   const getSections = useServerFn(adminDashboardSectionsFn)
 
@@ -71,28 +79,18 @@ function AdminDashboard() {
           "Today's …" tiles). */}
       <PeriodSection audience="agency" />
 
-      {/* 5 tiles: one row at xl. */}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
-        {SUMMARY_CARDS.map((card) => {
-          const raw = stats?.[card.stat]
-          const display =
-            raw === undefined
-              ? '0'
-              : card.money === 'bdt'
-                ? formatBdt(raw)
-                : card.money === 'usd'
-                  ? formatUsd(raw)
-                  : Number(raw).toLocaleString()
-          return (
-            <StatCard
-              key={card.label}
-              label={card.label}
-              value={display}
-              loading={isLoading}
-            />
-          )
+      <StatStrip
+        loading={isLoading}
+        stats={SUMMARY.map((item) => {
+          const count = Number(stats?.[item.stat] ?? 0)
+          return {
+            label: item.label,
+            value: count.toLocaleString(),
+            to: canOpen(item.to) ? item.to : undefined,
+            tone: item.queue && count > 0 ? ('attention' as const) : undefined,
+          }
         })}
-      </div>
+      />
 
       <div className="grid gap-4 lg:grid-cols-2">
         <SectionCard

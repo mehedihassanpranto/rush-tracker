@@ -175,10 +175,10 @@ function ClientsPage() {
                 key={client.id}
                 className={railClassName(clientHealth(client.id))}
               >
-                <TableCell className="num text-xs">
+                <TableCell className="font-mono text-xs">
                   {client.client_code}
                 </TableCell>
-                <TableCell>
+                <TableCell className="min-w-40 whitespace-normal">
                   <Link
                     to="/agency/clients/$clientId"
                     params={{ clientId: client.id }}
@@ -187,7 +187,7 @@ function ClientsPage() {
                     {client.name}
                   </Link>
                 </TableCell>
-                <TableCell className="text-muted-foreground">
+                <TableCell className="whitespace-normal text-muted-foreground">
                   {client.company_name ?? '—'}
                 </TableCell>
                 <TableCell className="num text-center">

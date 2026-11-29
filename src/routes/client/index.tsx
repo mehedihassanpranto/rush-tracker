@@ -15,7 +15,7 @@ import { setActiveClientFn } from '@/server/auth/portal-session.fns'
 import { formatBdt, formatUsd } from '@/lib/money/money'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
-import { StatCard } from '@/components/shared/stat-card'
+import { StatStrip } from '@/components/shared/stat-strip'
 import { NetDueCards } from '@/components/shared/net-due-cards'
 import { PeriodSection } from '@/components/dashboard/period-section'
 import { StatusBadge } from '@/components/shared/status-badge'
@@ -28,19 +28,20 @@ export const Route = createFileRoute('/client/')({
 type StatKey = keyof ClientDashboardStats
 type Money = 'bdt' | 'usd'
 
-const SUMMARY_CARDS: Array<{
+const SUMMARY: Array<{
   label: string
   stat: StatKey
   money?: Money
   dueStyle?: boolean
+  to?: string
 }> = [
-  { label: 'Active Ad Accounts', stat: 'activeAccounts' },
-  { label: 'Pending Limit Requests', stat: 'pendingLimitRequests' },
-  { label: 'Total Approved Limit (USD)', stat: 'totalApprovedUsd', money: 'usd' },
-  { label: 'Total Billed (BDT)', stat: 'totalBilledBdt', money: 'bdt' },
-  { label: 'Total Paid (BDT)', stat: 'totalPaidBdt', money: 'bdt' },
-  { label: 'Current Due (BDT)', stat: 'currentDueBdt', money: 'bdt', dueStyle: true },
-  // The USD due is now "Outstanding" in the Amount Payable row above.
+  { label: 'Active ad accounts', stat: 'activeAccounts', to: '/client/ad-accounts' },
+  { label: 'Pending limit requests', stat: 'pendingLimitRequests', to: '/client/limit-requests' },
+  { label: 'Total approved limit', stat: 'totalApprovedUsd', money: 'usd' },
+  { label: 'Total billed', stat: 'totalBilledBdt', money: 'bdt' },
+  { label: 'Total paid', stat: 'totalPaidBdt', money: 'bdt', to: '/client/due' },
+  { label: 'Current due', stat: 'currentDueBdt', money: 'bdt', dueStyle: true, to: '/client/due' },
+  // The USD due is "Outstanding" in the Amount Payable row above.
 ]
 
 function ClientDashboard() {
@@ -137,35 +138,32 @@ function ClientDashboard() {
       {/* Spent / approved / paid for a chosen period. */}
       <PeriodSection audience="client" />
 
-      {/* 3 columns: 6 ledger tiles fill two full rows. */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {SUMMARY_CARDS.filter((card) => seesBilling || card.money !== 'bdt').map((card) => {
-          const raw = stats?.[card.stat] ?? undefined
-          const display =
-            raw === undefined
-              ? '—'
-              : card.money === 'bdt'
-                ? formatBdt(raw)
-                : card.money === 'usd'
-                  ? formatUsd(raw)
-                  : Number(raw).toLocaleString()
-          const dueColor =
-            card.dueStyle && raw !== undefined
-              ? Number(raw) > 0
-                ? 'text-red-600 dark:text-red-400'
-                : 'text-emerald-600 dark:text-emerald-400'
-              : ''
-          return (
-            <StatCard
-              key={card.label}
-              label={card.label}
-              value={display}
-              valueClassName={dueColor}
-              loading={isLoading}
-            />
-          )
+      {/* Counts and ledger totals in one strip — the cards above are the
+          headline figures. */}
+      <StatStrip
+        loading={isLoading}
+        stats={SUMMARY.filter((item) => seesBilling || item.money !== 'bdt').map((item) => {
+          const raw = stats?.[item.stat] ?? undefined
+          return {
+            label: item.label,
+            value:
+              raw === undefined || raw === null
+                ? '—'
+                : item.money === 'bdt'
+                  ? formatBdt(raw)
+                  : item.money === 'usd'
+                    ? formatUsd(raw)
+                    : Number(raw).toLocaleString(),
+            to: item.to,
+            tone:
+              item.dueStyle && raw != null
+                ? Number(raw) > 0
+                  ? ('due' as const)
+                  : ('clear' as const)
+                : undefined,
+          }
         })}
-      </div>
+      />
 
       <div className="grid gap-4 lg:grid-cols-2">
         <SectionCard title="My Ad Accounts" viewAll={{ to: '/client/ad-accounts' }}>

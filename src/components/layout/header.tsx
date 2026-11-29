@@ -1,4 +1,5 @@
 ﻿import { useState } from 'react'
+import { Logo } from '@/components/brand/logo'
 import { Link, useRouter } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
 import { ShieldCheck, LogOut, Menu, Search } from 'lucide-react'
@@ -88,7 +89,7 @@ export function Header({
         >
           <SheetHeader className="border-b border-sidebar-border px-4 py-3 text-left">
             <SheetTitle className="text-sidebar-foreground">
-              Rush Tracker
+              <Logo tone="light" />
             </SheetTitle>
           </SheetHeader>
           <div className="py-2">
@@ -100,9 +101,9 @@ export function Header({
         </SheetContent>
       </Sheet>
 
-      <div className="flex items-baseline gap-2">
-        <span className="font-semibold text-sidebar-primary">Rush Tracker</span>
-        <span className="hidden text-xs text-sidebar-foreground/60 sm:inline">
+      <div className="flex min-w-0 items-center gap-2.5">
+        <Logo tone="light" />
+        <span className="hidden truncate border-l border-sidebar-border pl-2.5 text-xs text-sidebar-foreground/60 sm:inline">
           {areaLabel}
         </span>
       </div>
