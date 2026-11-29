@@ -216,6 +216,24 @@ curl -s -H "Authorization: Bearer YOUR_CRON_SECRET" https://yourdomain/api/cron/
 
 The endpoint is idempotent — running it twice is safe.
 
+### The hourly Meta Due check (added 2026-11-29, migration 000070)
+
+A second entry, every hour, re-reads every linked account's figures from Meta
+and sends Telegram an alert when an account's Meta Due reaches a new $50 step
+($50, $100, $150 …). It touches nothing financial and is safe to run any time;
+keep it separate from the daily job, which also posts the platform's spend
+journal and must stay once a day.
+
+```
+0 * * * *  curl -sS -m 300 -o /dev/null -w "meta-due HTTP %{http_code}" -H "Authorization: Bearer YOUR_CRON_SECRET" https://yourdomain/api/cron/meta-due
+```
+
+Without it the alerts still fire, but only when something else refreshes the
+figures (the daily job reads pool accounts; an agency list refreshes when
+opened). System health shows it as its own card and calls it stale after 3
+hours without a successful run; a failed run alerts the platform once, not
+every hour.
+
 **Ongoing check: Platform → System health.** Every run is recorded, so that
 page shows the last successful run and turns red ("Stale") when there hasn't
 been one for 26 hours — the signal that the cron entry is missing or broken.

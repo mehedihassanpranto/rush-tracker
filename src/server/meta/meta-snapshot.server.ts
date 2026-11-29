@@ -4,6 +4,8 @@ import type { MetaCredentialScope } from '@/lib/meta/credential-scope'
 import { fetchMetaAdAccounts } from '@/server/meta/meta.server'
 import type { MetaAdAccountSummary } from '@/server/meta/meta.server'
 import { syncAdAccountName } from '@/server/meta/meta-sync.server'
+import { checkMetaDueAlert } from '@/server/meta/meta-due-alert.service'
+import type { MetaDueAccount } from '@/server/meta/meta-due-alert.service'
 
 export interface SnapshotRow {
   id: string
@@ -19,12 +21,15 @@ export interface SnapshotResult {
   refreshed: number
   failed: number
   renamed: number
+  /** Meta Due alerts sent (a new $50 step reached — meta-due-alert.service.ts). */
+  dueAlerts: number
 }
 
 /**
  * Reads each account directly from Meta (never the stale portfolio listing),
- * saves the figures to its meta_* snapshot columns, and — when `rename` is
- * given — applies a name changed in Meta, audited in the org it returns.
+ * saves the figures to its meta_* snapshot columns, alerts Telegram when the
+ * account's Meta Due reached a new $50 step, and — when `rename` is given —
+ * applies a name changed in Meta, audited in the org it returns.
  *
  * Callers authorize the rows first; updates match on id alone. One Meta read
  * per account, grouped per credential set (platform for pool accounts, the
@@ -64,10 +69,11 @@ export async function refreshMetaSnapshots(
 
   const refreshedAt = new Date().toISOString()
   let renamed = 0
+  let dueAlerts = 0
   for (const row of rows) {
     const m = byId.get(row.id)
     if (!m) continue
-    const { error } = await admin
+    const { data: saved, error } = await admin
       .from('ad_accounts')
       .update({
         meta_amount_spent: m.amount_spent,
@@ -77,7 +83,16 @@ export async function refreshMetaSnapshots(
         meta_refreshed_at: refreshedAt,
       })
       .eq('id', row.id)
+      .select('id, account_code, name, is_platform, organization_id, meta_due_alerted_step')
+      .maybeSingle()
     if (error) throw new Error(error.message)
+
+    if (
+      saved &&
+      (await checkMetaDueAlert(admin, saved as MetaDueAccount, m.meta_balance, m.currency))
+    ) {
+      dueAlerts++
+    }
 
     if (rename && m.name && m.name !== row.name) {
       const result = await syncAdAccountName(
@@ -92,5 +107,5 @@ export async function refreshMetaSnapshots(
     }
   }
 
-  return { byId, refreshed: byId.size, failed: rows.length - byId.size, renamed }
+  return { byId, refreshed: byId.size, failed: rows.length - byId.size, renamed, dueAlerts }
 }

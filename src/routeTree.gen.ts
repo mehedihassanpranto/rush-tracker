@@ -43,6 +43,7 @@ import { Route as AgencyReportsIndexRouteImport } from './routes/agency/reports/
 import { Route as AgencySearchIndexRouteImport } from './routes/agency/search/index'
 import { Route as AgencySettingsIndexRouteImport } from './routes/agency/settings/index'
 import { Route as AgencyUsersIndexRouteImport } from './routes/agency/users/index'
+import { Route as ApiCronMetaDueRouteImport } from './routes/api/cron/meta-due'
 import { Route as ApiCronMetaSyncRouteImport } from './routes/api/cron/meta-sync'
 import { Route as ApiTelegramWebhookRouteImport } from './routes/api/telegram/webhook'
 import { Route as ClientAdAccountsIndexRouteImport } from './routes/client/ad-accounts/index'
@@ -244,6 +245,11 @@ const AgencyUsersIndexRoute = AgencyUsersIndexRouteImport.update({
   path: '/users/',
   getParentRoute: () => AgencyRouteRoute,
 } as any)
+const ApiCronMetaDueRoute = ApiCronMetaDueRouteImport.update({
+  id: '/api/cron/meta-due',
+  path: '/api/cron/meta-due',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiCronMetaSyncRoute = ApiCronMetaSyncRouteImport.update({
   id: '/api/cron/meta-sync',
   path: '/api/cron/meta-sync',
@@ -409,6 +415,7 @@ export interface FileRoutesByFullPath {
   '/agency/clients/$clientId': typeof AgencyClientsClientIdRoute
   '/agency/limit-requests/$requestId': typeof AgencyLimitRequestsRequestIdRoute
   '/agency/payments/$paymentId': typeof AgencyPaymentsPaymentIdRoute
+  '/api/cron/meta-due': typeof ApiCronMetaDueRoute
   '/api/cron/meta-sync': typeof ApiCronMetaSyncRoute
   '/api/telegram/webhook': typeof ApiTelegramWebhookRouteWithChildren
   '/client/ad-accounts/$accountId': typeof ClientAdAccountsAccountIdRoute
@@ -467,6 +474,7 @@ export interface FileRoutesByTo {
   '/agency/clients/$clientId': typeof AgencyClientsClientIdRoute
   '/agency/limit-requests/$requestId': typeof AgencyLimitRequestsRequestIdRoute
   '/agency/payments/$paymentId': typeof AgencyPaymentsPaymentIdRoute
+  '/api/cron/meta-due': typeof ApiCronMetaDueRoute
   '/api/cron/meta-sync': typeof ApiCronMetaSyncRoute
   '/api/telegram/webhook': typeof ApiTelegramWebhookRouteWithChildren
   '/client/ad-accounts/$accountId': typeof ClientAdAccountsAccountIdRoute
@@ -530,6 +538,7 @@ export interface FileRoutesById {
   '/agency/clients/$clientId': typeof AgencyClientsClientIdRoute
   '/agency/limit-requests/$requestId': typeof AgencyLimitRequestsRequestIdRoute
   '/agency/payments/$paymentId': typeof AgencyPaymentsPaymentIdRoute
+  '/api/cron/meta-due': typeof ApiCronMetaDueRoute
   '/api/cron/meta-sync': typeof ApiCronMetaSyncRoute
   '/api/telegram/webhook': typeof ApiTelegramWebhookRouteWithChildren
   '/client/ad-accounts/$accountId': typeof ClientAdAccountsAccountIdRoute
@@ -593,6 +602,7 @@ export interface FileRouteTypes {
     | '/agency/clients/$clientId'
     | '/agency/limit-requests/$requestId'
     | '/agency/payments/$paymentId'
+    | '/api/cron/meta-due'
     | '/api/cron/meta-sync'
     | '/api/telegram/webhook'
     | '/client/ad-accounts/$accountId'
@@ -651,6 +661,7 @@ export interface FileRouteTypes {
     | '/agency/clients/$clientId'
     | '/agency/limit-requests/$requestId'
     | '/agency/payments/$paymentId'
+    | '/api/cron/meta-due'
     | '/api/cron/meta-sync'
     | '/api/telegram/webhook'
     | '/client/ad-accounts/$accountId'
@@ -713,6 +724,7 @@ export interface FileRouteTypes {
     | '/agency/clients/$clientId'
     | '/agency/limit-requests/$requestId'
     | '/agency/payments/$paymentId'
+    | '/api/cron/meta-due'
     | '/api/cron/meta-sync'
     | '/api/telegram/webhook'
     | '/client/ad-accounts/$accountId'
@@ -767,6 +779,7 @@ export interface RootRouteChildren {
   SubscriptionSuspendedRoute: typeof SubscriptionSuspendedRoute
   MfaSetupRoute: typeof MfaSetupRoute
   MfaIndexRoute: typeof MfaIndexRoute
+  ApiCronMetaDueRoute: typeof ApiCronMetaDueRoute
   ApiCronMetaSyncRoute: typeof ApiCronMetaSyncRoute
   ApiTelegramWebhookRoute: typeof ApiTelegramWebhookRouteWithChildren
 }
@@ -1010,6 +1023,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/agency/users/'
       preLoaderRoute: typeof AgencyUsersIndexRouteImport
       parentRoute: typeof AgencyRouteRoute
+    }
+    '/api/cron/meta-due': {
+      id: '/api/cron/meta-due'
+      path: '/api/cron/meta-due'
+      fullPath: '/api/cron/meta-due'
+      preLoaderRoute: typeof ApiCronMetaDueRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/api/cron/meta-sync': {
       id: '/api/cron/meta-sync'
@@ -1353,6 +1373,7 @@ const rootRouteChildren: RootRouteChildren = {
   SubscriptionSuspendedRoute: SubscriptionSuspendedRoute,
   MfaSetupRoute: MfaSetupRoute,
   MfaIndexRoute: MfaIndexRoute,
+  ApiCronMetaDueRoute: ApiCronMetaDueRoute,
   ApiCronMetaSyncRoute: ApiCronMetaSyncRoute,
   ApiTelegramWebhookRoute: ApiTelegramWebhookRouteWithChildren,
 }

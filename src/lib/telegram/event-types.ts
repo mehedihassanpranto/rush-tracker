@@ -124,6 +124,11 @@ export const TELEGRAM_EVENT_TYPES: Array<TelegramEventType> = [
     recipientTypes: ['agency', 'platform_admin'],
   },
   {
+    id: 'meta.due_high',
+    label: 'Meta Due reached $50, $100, $150 …',
+    recipientTypes: ['agency', 'platform_admin'],
+  },
+  {
     id: 'meta.token_problem',
     label: 'Meta token invalid or about to expire',
     recipientTypes: ['agency', 'platform_admin'],

@@ -16,6 +16,14 @@ export const LOW_BALANCE_THRESHOLD = 60
  * charge the linked payment method) has crossed this level. Distinct from
  * LOW_BALANCE_THRESHOLD — that's spend headroom running low (bad), this is
  * the Meta bill running high (also bad, opposite direction). Currency-
- * native, same reasoning as above.
+ * native, same reasoning as above. Owner's call 2026-11-29: red from $50
+ * (was $100).
  */
-export const META_DUE_THRESHOLD = 100
+export const META_DUE_THRESHOLD = 50
+
+/**
+ * Meta Due Telegram alerts fire each time the due reaches a new multiple of
+ * this: $50, $100, $150 … (meta-due-alert.ts). Same number as the red mark,
+ * so the first alert and the red mark arrive together.
+ */
+export const META_DUE_ALERT_STEP = 50

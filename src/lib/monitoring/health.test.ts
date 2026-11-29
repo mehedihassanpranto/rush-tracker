@@ -8,6 +8,10 @@ describe('cronFreshness', () => {
   it('never ran', () => expect(cronFreshness(null, now)).toBe('never'))
   it('ran within 26h is ok', () => expect(cronFreshness('2026-10-01T11:00:00Z', now)).toBe('ok'))
   it('older than 26h is stale', () => expect(cronFreshness('2026-10-01T09:00:00Z', now)).toBe('stale'))
+  it('an hourly job is stale after its own window', () => {
+    expect(cronFreshness('2026-10-01T09:00:00Z', now, 3)).toBe('stale')
+    expect(cronFreshness(new Date(now.getTime() - 2 * 3_600_000).toISOString(), now, 3)).toBe('ok')
+  })
 })
 
 describe('tokenState', () => {

@@ -34,6 +34,11 @@ describe('metaSnapshotView', () => {
     const bdt = metaSnapshotView({ ...base, meta_currency: 'BDT', meta_spend_cap: '100', meta_amount_spent: '40', meta_balance: '100' })
     expect(bdt).toMatchObject({ low: false, metaDueHigh: false })
   })
+
+  it('marks Meta Due red from $50', () => {
+    expect(metaSnapshotView({ ...base, meta_balance: '49.99' })?.metaDueHigh).toBe(false)
+    expect(metaSnapshotView({ ...base, meta_balance: 50 })?.metaDueHigh).toBe(true)
+  })
 })
 
 describe('snapshot age', () => {

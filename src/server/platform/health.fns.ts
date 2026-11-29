@@ -2,7 +2,13 @@ import { createServerFn } from '@tanstack/react-start'
 import { getSupabaseAdminClient } from '@/lib/supabase/admin.server'
 import { requirePlatformAdmin } from '@/server/auth/guards.server'
 import { runMetaTokenChecks } from '@/server/monitoring/health-check.server'
-import { cronFreshness, tokenState } from '@/lib/monitoring/health'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import {
+  CRON_STALE_HOURS,
+  META_DUE_CRON_STALE_HOURS,
+  cronFreshness,
+  tokenState,
+} from '@/lib/monitoring/health'
 import type { CronFreshness, TokenState } from '@/lib/monitoring/health'
 
 /**
@@ -10,20 +16,26 @@ import type { CronFreshness, TokenState } from '@/lib/monitoring/health'
  * zero RLS policies, so this is the only way to read them.
  */
 
+export interface CronHealth {
+  job: string
+  stale_hours: number
+  freshness: CronFreshness
+  last_success_at: string | null
+  last_run: {
+    started_at: string
+    finished_at: string | null
+    status: string
+    error: string | null
+    trigger: { host: string | null; user_agent: string | null } | null
+  } | null
+  recent: Array<{ started_at: string; status: string; host: string | null }>
+}
+
 export interface SystemHealth {
-  cron: {
-    job: string
-    freshness: CronFreshness
-    last_success_at: string | null
-    last_run: {
-      started_at: string
-      finished_at: string | null
-      status: string
-      error: string | null
-      trigger: { host: string | null; user_agent: string | null } | null
-    } | null
-    recent: Array<{ started_at: string; status: string; host: string | null }>
-  }
+  /** The nightly Meta sync. */
+  cron: CronHealth
+  /** The hourly Meta Due check (000070). */
+  metaDueCron: CronHealth
   tokens: Array<{
     scope_key: string
     label: string
@@ -44,20 +56,12 @@ export const getSystemHealthFn = createServerFn({ method: 'GET' }).handler(
   async (): Promise<SystemHealth> => {
     await requirePlatformAdmin()
     const admin = getSupabaseAdminClient()
-    const job = 'meta-sync'
     const weekAgo = new Date(Date.now() - 7 * 86_400_000).toISOString()
     const dayAgo = new Date(Date.now() - 86_400_000).toISOString()
 
-    const [runs, lastSuccess, health, orgs, errs] = await Promise.all([
-      admin.from('cron_runs').select('*').eq('job', job).order('started_at', { ascending: false }).limit(10),
-      admin
-        .from('cron_runs')
-        .select('finished_at')
-        .eq('job', job)
-        .eq('status', 'success')
-        .order('finished_at', { ascending: false })
-        .limit(1)
-        .maybeSingle(),
+    const [cron, metaDueCron, health, orgs, errs] = await Promise.all([
+      loadCronHealth(admin, 'meta-sync', CRON_STALE_HOURS),
+      loadCronHealth(admin, 'meta-due', META_DUE_CRON_STALE_HOURS),
       admin.from('integration_health').select('*').order('scope_key'),
       admin.from('organizations').select('id, name'),
       admin
@@ -67,17 +71,8 @@ export const getSystemHealthFn = createServerFn({ method: 'GET' }).handler(
         .order('occurred_at', { ascending: false })
         .limit(1000),
     ])
-    for (const r of [runs, health, orgs, errs]) if (r.error) throw new Error(r.error.message)
+    for (const r of [health, orgs, errs]) if (r.error) throw new Error(r.error.message)
 
-    const runRows = (runs.data ?? []) as Array<{
-      started_at: string
-      finished_at: string | null
-      status: string
-      error: string | null
-      summary: { trigger?: { host: string | null; user_agent: string | null } } | null
-    }>
-    const lastSuccessAt =
-      (lastSuccess.data as { finished_at: string | null } | null)?.finished_at ?? null
     const orgName = new Map((orgs.data ?? []).map((o) => [`org:${o.id}`, o.name as string]))
 
     const groups = new Map<string, { message: string; fn_name: string | null; count: number; last_seen: string }>()
@@ -91,25 +86,8 @@ export const getSystemHealthFn = createServerFn({ method: 'GET' }).handler(
     }
 
     return {
-      cron: {
-        job,
-        freshness: cronFreshness(lastSuccessAt),
-        last_success_at: lastSuccessAt,
-        last_run: runRows[0]
-          ? {
-              started_at: runRows[0].started_at,
-              finished_at: runRows[0].finished_at,
-              status: runRows[0].status,
-              error: runRows[0].error,
-              trigger: runRows[0].summary?.trigger ?? null,
-            }
-          : null,
-        recent: runRows.map((r) => ({
-          started_at: r.started_at,
-          status: r.status,
-          host: r.summary?.trigger?.host ?? null,
-        })),
-      },
+      cron,
+      metaDueCron,
       tokens: ((health.data ?? []) as Array<{
         scope_key: string
         checked_at: string
@@ -149,3 +127,52 @@ export const checkTokensNowFn = createServerFn({ method: 'POST' }).handler(
     return { checked: results.length }
   },
 )
+
+async function loadCronHealth(
+  admin: SupabaseClient,
+  job: string,
+  staleHours: number,
+): Promise<CronHealth> {
+  const [runs, lastSuccess] = await Promise.all([
+    admin.from('cron_runs').select('*').eq('job', job).order('started_at', { ascending: false }).limit(10),
+    admin
+      .from('cron_runs')
+      .select('finished_at')
+      .eq('job', job)
+      .eq('status', 'success')
+      .order('finished_at', { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+  ])
+  if (runs.error) throw new Error(runs.error.message)
+  if (lastSuccess.error) throw new Error(lastSuccess.error.message)
+  const runRows = (runs.data ?? []) as Array<{
+    started_at: string
+    finished_at: string | null
+    status: string
+    error: string | null
+    summary: { trigger?: { host: string | null; user_agent: string | null } } | null
+  }>
+  const lastSuccessAt =
+    (lastSuccess.data as { finished_at: string | null } | null)?.finished_at ?? null
+  return {
+    job,
+    stale_hours: staleHours,
+    freshness: cronFreshness(lastSuccessAt, new Date(), staleHours),
+    last_success_at: lastSuccessAt,
+    last_run: runRows[0]
+      ? {
+          started_at: runRows[0].started_at,
+          finished_at: runRows[0].finished_at,
+          status: runRows[0].status,
+          error: runRows[0].error,
+          trigger: runRows[0].summary?.trigger ?? null,
+        }
+      : null,
+    recent: runRows.map((r) => ({
+      started_at: r.started_at,
+      status: r.status,
+      host: r.summary?.trigger?.host ?? null,
+    })),
+  }
+}
