@@ -2,9 +2,9 @@ import { cn } from '@/lib/utils'
 
 /**
  * Wraps a numeric value (spend, balances, percentages, counts) in the
- * monospace/tabular-nums treatment — the app-wide rule that every rendered
- * number reads as "data," distinct from surrounding prose. Prefer this (or
- * a plain className="num") over ad-hoc font classes on money figures.
+ * tabular-figures treatment (`.num` in styles.css) — every digit the same
+ * width, so columns of money line up. Prefer this (or a plain
+ * className="num") over ad-hoc font classes on money figures.
  */
 export function Num({
   children,

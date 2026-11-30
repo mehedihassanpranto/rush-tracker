@@ -12,6 +12,8 @@ function unreadNote(f: NetDueFigures | undefined): string {
 }
 
 /**
+ * On a phone the net figure is full width and the other two sit side by side.
+ *
  * Gross due, unused ad credit and the net of the two (src/lib/money/net-due.ts),
  * worded for who's reading:
  *  - client: Amount Payable (never below $0; a surplus shows as a credit
@@ -32,9 +34,10 @@ export function NetDueCards({
   if (audience === 'client') {
     const view = figures ? clientPayableView(figures.netUsd) : null
     return (
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
         <StatCard
           highlight
+          className="col-span-2 sm:col-span-1"
           label="Amount Payable"
           hint={
             view?.creditBalance
@@ -64,9 +67,10 @@ export function NetDueCards({
   const view = figures ? receivableView(figures.netUsd) : null
   const netBdt = figures ? receivableView(figures.netBdt) : null
   return (
-    <div className="grid gap-4 sm:grid-cols-3">
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
       <StatCard
         highlight
+        className="col-span-2 sm:col-span-1"
         label={view?.kind === 'credit' ? 'Net Credit (USD)' : 'Net Receivable (USD)'}
         hint={
           view?.kind === 'credit'

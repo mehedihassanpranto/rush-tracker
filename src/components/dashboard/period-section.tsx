@@ -119,8 +119,10 @@ export function PeriodSection({ audience, clientId }: { audience: 'agency' | 'cl
         </div>
       </div>
 
-      <div className={`grid gap-4 ${billing ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
+      {/* Phones: USD spent full width, the other two side by side. */}
+      <div className={`grid grid-cols-2 gap-3 sm:gap-4 ${billing ? 'sm:grid-cols-3' : ''}`}>
         <StatCard
+          className={billing ? 'col-span-2 sm:col-span-1' : undefined}
           label="USD spent"
           hint={r ? `On Meta, ${r.from === r.to ? fmtDay(r.from) : `${fmtDay(r.from)} – ${fmtDay(r.to)}`}` : 'On Meta'}
           value={r ? formatUsd(r.totals.spend_usd) : undefined}

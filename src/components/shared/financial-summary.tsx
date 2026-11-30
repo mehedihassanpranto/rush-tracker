@@ -1,5 +1,5 @@
 import { formatBdt, formatUsd } from '@/lib/money/money'
-import { StatCard } from '@/components/shared/stat-card'
+import { StatStrip } from '@/components/shared/stat-strip'
 import { NetDueCards } from '@/components/shared/net-due-cards'
 import type { NetDueFigures } from '@/lib/money/net-due'
 import type { ClientFinancials } from '@/types/domain'
@@ -34,31 +34,31 @@ export function FinancialSummary({
    */
   totalMetaDueUsd?: string | null
 }) {
-  const cards = [
-    { label: 'Total Approved (USD)', value: formatUsd(financials.total_approved_usd) },
-    { label: 'Total Billed (BDT)', value: formatBdt(financials.total_debit) },
-    { label: 'Total Paid (BDT)', value: formatBdt(financials.total_credit) },
+  const due = Number(financials.current_due)
+  const stats = [
+    { label: 'Total approved (USD)', value: formatUsd(financials.total_approved_usd) },
+    { label: 'Total billed (BDT)', value: formatBdt(financials.total_debit) },
+    { label: 'Total paid (BDT)', value: formatBdt(financials.total_credit) },
     {
-      label: 'Current Due (BDT)',
+      label: 'Current due (BDT)',
       value: formatBdt(financials.current_due),
-      emphasize: true,
+      tone: due > 0 ? ('due' as const) : ('clear' as const),
     },
     ...(net
       ? []
       : [
           {
-            label: 'Current Due (USD, approx.)',
+            label: 'Current due (USD, approx.)',
             value: formatUsd(financials.current_due_usd),
-            subValue: "converted at this client's USD rate",
-            emphasize: true,
+            hint: "At this client's USD rate",
           },
         ]),
     ...(totalRemainingUsd != null && !net
       ? [
           {
-            label: 'Total Remaining',
+            label: 'Total remaining',
             value: formatUsd(totalRemainingUsd),
-            subValue: 'Meta spend headroom, linked USD accounts',
+            hint: 'Meta spend headroom, linked USD accounts',
           },
         ]
       : []),
@@ -67,23 +67,15 @@ export function FinancialSummary({
           {
             label: 'Meta Due',
             value: formatUsd(totalMetaDueUsd),
-            subValue: 'Balance owed to Meta, linked USD accounts',
+            hint: 'Owed to Meta, linked USD accounts',
           },
         ]
       : []),
   ]
-  const grid = (
-    <div
-      className={`grid gap-3 sm:grid-cols-2 lg:grid-cols-3 ${cards.length >= 6 ? 'xl:grid-cols-6' : cards.length === 5 ? 'xl:grid-cols-5' : 'xl:grid-cols-4'}`}
-    >
-      {cards.map((c) => (
-        <StatCard key={c.label} label={c.label} hint={c.subValue} value={c.value} />
-      ))}
-    </div>
-  )
+  const grid = <StatStrip stats={stats} />
   if (!net) return grid
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       <NetDueCards audience={net.audience} figures={net.figures} loading={net.loading} />
       {grid}
     </div>

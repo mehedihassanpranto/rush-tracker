@@ -57,11 +57,11 @@ export function CreditTransfersTable({
         )}
         {rows.map((t) => (
           <TableRow key={t.id}>
-            <TableCell className="num text-xs">{t.transfer_number}</TableCell>
+            <TableCell className="font-mono text-xs">{t.transfer_number}</TableCell>
             {showAgency && <TableCell>{t.organization?.name ?? '—'}</TableCell>}
             <TableCell>{t.client?.name ?? '—'}</TableCell>
-            <TableCell className="num text-xs">{t.source?.account_code ?? '—'}</TableCell>
-            <TableCell className="num text-xs">{t.destination?.account_code ?? '—'}</TableCell>
+            <TableCell className="font-mono text-xs">{t.source?.account_code ?? '—'}</TableCell>
+            <TableCell className="font-mono text-xs">{t.destination?.account_code ?? '—'}</TableCell>
             <TableCell className="num text-right font-medium">
               {formatUsd(String(t.amount_usd))}
             </TableCell>

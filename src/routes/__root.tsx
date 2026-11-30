@@ -1,4 +1,5 @@
 ﻿import { useEffect } from 'react'
+import { FAVICON_HREF } from '@/components/brand/logo'
 import {
   HeadContent,
   Scripts,
@@ -47,6 +48,7 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
         rel: 'stylesheet',
         href: appCss,
       },
+      { rel: 'icon', type: 'image/svg+xml', href: FAVICON_HREF },
     ],
   }),
   shellComponent: RootDocument,

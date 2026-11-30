@@ -7,6 +7,7 @@ import { AlertCircle, Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { getSupabaseBrowserClient } from '@/lib/supabase/client'
+import { AuthShell } from '@/components/brand/auth-shell'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import {
@@ -101,11 +102,8 @@ function ResetPasswordPage() {
   }
 
   return (
-    <div className="flex min-h-svh flex-col items-center justify-center bg-muted/40 px-4">
-      <div className="mb-8 text-center">
-        <h1 className="text-2xl font-bold tracking-tight">Rush Tracker</h1>
-      </div>
-      <Card className="w-full max-w-sm">
+    <AuthShell>
+      <Card className="w-full">
         <CardHeader>
           <CardTitle>Set a new password</CardTitle>
           <CardDescription>
@@ -189,6 +187,6 @@ function ResetPasswordPage() {
           )}
         </CardContent>
       </Card>
-    </div>
+    </AuthShell>
   )
 }
