@@ -6,6 +6,28 @@ changes — see the "Changelog convention" note in `CLAUDE.md`.
 
 ---
 
+## 2026-12-01
+
+**Ad account requests box, collapsible.** On the agency's Ad Accounts page the
+"Ad account requests" box listed every open request plus the last 5 finished
+ones, three lines each — it pushed the accounts table off the screen. Now
+(`account-requests-card.tsx`):
+- one line per request on a laptop (code, status, date, note cut short with
+  the full text on hover, then the assigned account / decline reason /
+  Withdraw); it still wraps on a phone;
+- a Show/Hide header that starts open only while a request is pending, always
+  shows the pending count in amber, and otherwise names the latest request;
+- the browser remembers the last Show/Hide choice (`localStorage`, best
+  effort).
+- e2e: `account-requests-card.spec.ts` (open while pending, one line each,
+  Hide remembered across a reload, closed with nothing pending).
+
+**Dashboard period tests on the 1st of a month.** CI failed today because
+two e2e tests expected "This month" to have a day-by-day table — on the 1st
+it covers one day, and the dashboard (correctly) shows cards only. They now
+use "This week" on the 1st (and skip the table check on a Sunday the 1st).
+No app change.
+
 ## 2026-11-30
 
 **UI refresh (no migration).** The owner asked to make the UI better; after

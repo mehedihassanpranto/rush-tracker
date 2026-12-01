@@ -14,6 +14,17 @@ test.use(auth('agencyA'))
 const dhakaToday = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Dhaka' })
 const dhakaYesterday = () => new Date(Date.now() - 86_400_000).toLocaleDateString('en-CA', { timeZone: 'Asia/Dhaka' })
 const dhakaStart = (day: string) => new Date(`${day}T00:00:00+06:00`).toISOString()
+
+/**
+ * A period longer than one day that includes today, so the day-by-day table
+ * shows: "This month", except on the 1st, when it is one day (cards only) —
+ * then "This week" (from Sunday), unless that is one day too. Failed on
+ * 2026-12-01 before this.
+ */
+function multiDayPeriodWithToday(today: string): 'This month' | 'This week' | null {
+  if (!today.endsWith('-01')) return 'This month'
+  return new Date(`${today}T00:00:00Z`).getUTCDay() > 0 ? 'This week' : null
+}
 const usd = (n: number) => `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 const bdt = (n: number) => `৳${n.toLocaleString('en-US', { maximumFractionDigits: 2 })}`
 
@@ -112,15 +123,21 @@ test('spent, approved and paid by period, day by day', async ({ page }) => {
   await expect(card('Paid by clients')).toContainText(bdt(y.paid))
   await expect(page.getByRole('columnheader', { name: 'Day' })).toHaveCount(0)
 
-  // This month, and its row for today.
+  // This month, and the day-by-day row for today.
   const m = await expected(`${today.slice(0, 8)}01`, today)
   await periods.getByRole('button', { name: 'This month' }).click()
   await expect(card('USD spent')).toContainText(usd(m.spend))
-  const todayLabel = new Date(`${today}T00:00:00Z`).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
-  const row = page.getByRole('row').filter({ hasText: todayLabel })
-  await expect(row).toContainText(usd(t.spend))
-  await expect(row).toContainText(usd(t.approved))
-  await expect(row).toContainText(bdt(t.paid))
+  const multiDay = multiDayPeriodWithToday(today)
+  if (multiDay) {
+    await periods.getByRole('button', { name: multiDay }).click()
+    const todayLabel = new Date(`${today}T00:00:00Z`).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
+    const row = page.getByRole('row').filter({ hasText: todayLabel })
+    await expect(row).toContainText(usd(t.spend))
+    await expect(row).toContainText(usd(t.approved))
+    await expect(row).toContainText(bdt(t.paid))
+  } else {
+    await expect(page.getByRole('columnheader', { name: 'Day' })).toHaveCount(0)
+  }
 
   // Last month.
   const first = new Date(`${today.slice(0, 8)}01T00:00:00Z`)
