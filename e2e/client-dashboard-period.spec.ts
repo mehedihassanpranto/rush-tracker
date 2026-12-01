@@ -160,7 +160,17 @@ test.describe('the agency, on this client’s page', () => {
     await expect(spent.getByText('$0.00', { exact: true })).toBeVisible()
     await periods.getByRole('button', { name: 'This month' }).click()
     await expect(spent.getByText('$7.50', { exact: true })).toBeVisible()
-    await expect(page.getByRole('columnheader', { name: 'Paid by client' })).toBeVisible()
+    // The day-by-day table needs a period longer than a day: on the 1st,
+    // "This month" is just today, so use "This week" (unless it's Sunday too).
+    const today = dhakaDate()
+    const sunday = new Date(`${today}T00:00:00Z`).getUTCDay() === 0
+    if (!today.endsWith('-01')) {
+      await expect(page.getByRole('columnheader', { name: 'Paid by client' })).toBeVisible()
+    } else if (!sunday) {
+      await periods.getByRole('button', { name: 'This week' }).click()
+      await expect(spent.getByText('$7.50', { exact: true })).toBeVisible()
+      await expect(page.getByRole('columnheader', { name: 'Paid by client' })).toBeVisible()
+    }
 
     // Refresh asks Meta about this client's accounts; e2e's token is inert.
     await page.getByRole('button', { name: 'Refresh' }).click()

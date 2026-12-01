@@ -22,6 +22,12 @@ ones, three lines each — it pushed the accounts table off the screen. Now
 - e2e: `account-requests-card.spec.ts` (open while pending, one line each,
   Hide remembered across a reload, closed with nothing pending).
 
+**Dashboard period tests on the 1st of a month.** CI failed today because
+two e2e tests expected "This month" to have a day-by-day table — on the 1st
+it covers one day, and the dashboard (correctly) shows cards only. They now
+use "This week" on the 1st (and skip the table check on a Sunday the 1st).
+No app change.
+
 ## 2026-11-30
 
 **UI refresh (no migration).** The owner asked to make the UI better; after
