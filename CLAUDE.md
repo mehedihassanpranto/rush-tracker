@@ -285,6 +285,10 @@ short; detail belongs in the changelog.
 - The browser Supabase client (`src/lib/supabase/client.ts`) is for auth flows
   only; all business reads/writes go through server functions.
 - `SUPABASE_SERVICE_ROLE_KEY` is server-only, never `VITE_`-prefixed.
+- CSRF: keep `createCsrfMiddleware` in `src/start.ts` `requestMiddleware` —
+  defining a `startInstance` switches off Start's default check. A caller
+  that isn't one of the app's own pages (cron, webhooks, scripts) needs a
+  `src/routes/api/**` route, never a server fn (it gets 403).
 - Every business server fn calls a guard from
   `src/server/auth/guards.server.ts` (`requireUser` / `requireAdmin` /
   `requireClientMembership` / `requirePlatformAdmin`) first. Route guards are
@@ -296,7 +300,9 @@ short; detail belongs in the changelog.
 
 ## Commands
 
-- `npm run dev` (:3000, needs `.env`), `npm run typecheck`, `npm run build`,
+- `npm run dev` (:3000, needs `.env`; runs Vite under
+  `node --max-http-header-size=65536` so stacked localhost cookies don't 431),
+  `npm run typecheck`, `npm run build`,
   `npm run generate-routes`
 - `npm test` — Vitest unit tests + live-DB tests against staging (skipped
   without `.env.test`). `npx playwright test` — e2e against staging on :3100.

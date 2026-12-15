@@ -6,6 +6,38 @@ changes — see the "Changelog convention" note in `CLAUDE.md`.
 
 ---
 
+## 2026-12-16
+
+**CSRF check on server functions.** The dev server warned that server
+functions weren't protected by the CSRF middleware. It was right: TanStack
+Start only adds its default CSRF check when there's no `startInstance`, and
+`src/start.ts` defines one (for the error-capture middleware), so since then
+`/_serverFn/*` had no CSRF check of its own in production either — only the
+SameSite=Lax session cookie stood in the way. Now `src/start.ts` lists
+`createCsrfMiddleware` in `requestMiddleware`:
+- a server-function call must come from this site: `Sec-Fetch-Site:
+  same-origin` (every current browser), else a same-host `Origin`, else a
+  same-host `Referer`; anything else — another site, a sibling subdomain, a
+  bare script with none of those headers — gets `403 Forbidden`;
+- the Origin/Referer fallback compares host only, not scheme
+  (`isSameHostOrigin()`, `src/lib/auth/csrf.ts` + tests): behind Hostinger's
+  proxy the app may see its own URL as `http://`, and a scheme-strict check
+  would lock out older browsers that send no `Sec-Fetch-Site` (iOS 15 Safari);
+- pages and `src/routes/api/**` (cron, Telegram webhook) aren't checked.
+- Verified on the production build against staging: same-origin, same-host
+  Origin (http or https) and same-host Referer pass; cross-site, same-site,
+  foreign/`null` Origin, foreign Referer and header-less calls get 403; `/login`
+  200 and the cron endpoint still 401 without its secret.
+
+**`npm run dev`: no more 431 from big cookies.** Browsers send every
+`localhost` cookie to every port, and a Supabase session cookie is split into
+chunks of up to 3,180 bytes — sessions from more than one project (dev on
+:3000, staging e2e on :3100, other local apps) add up past Node's 16 KB header
+limit, and Vite answers 431 "Request Header Fields Too Large". `npm run dev`
+now starts Vite with `node --max-http-header-size=65536` (reproduced: a 20 KB
+cookie got 431 before, 200 after; 40 KB also passes through to the Nitro
+worker). Dev only; production serves one host's cookies.
+
 ## 2026-12-01
 
 **Ad account requests box, collapsible.** On the agency's Ad Accounts page the
