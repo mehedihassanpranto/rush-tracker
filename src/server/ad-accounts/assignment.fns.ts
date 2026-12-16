@@ -11,7 +11,14 @@ import {
   requireClientMembership,
 } from '@/server/auth/guards.server'
 import { notifyClientMembers } from '@/server/notifications/notification.service'
+import { loadAccessibleAdAccount } from '@/server/ad-accounts/scope.server'
+import { releasePreview } from '@/server/ad-accounts/release.service'
+import type { ReleasePreview } from '@/server/ad-accounts/release.service'
+import { syncAndPersistAdAccountSpendCap } from '@/server/meta/spend-cap-sync.server'
 import { PERMISSIONS } from '@/lib/permissions/permissions'
+import { hasPermission } from '@/lib/auth/types'
+import { UserError } from '@/lib/errors/user-error'
+import { dec, formatBdt, formatUsd } from '@/lib/money/money'
 import { assignSchema, releaseSchema, transferSchema } from '@/schemas/ad-account'
 import type {
   AdAccount,
@@ -161,11 +168,32 @@ export const assignAccountFn = createServerFn({ method: 'POST' })
     return { assignment_id: id as string }
   })
 
-export const releaseAccountFn = createServerFn({ method: 'POST' })
-  .validator(releaseSchema)
-  .handler(async ({ data }): Promise<{ assignment_id: string }> => {
+/** What releasing would leave behind: the client's unused balance (read live
+ * from Meta) and any spend past the billed limit — the release dialog's
+ * figures (release.service.ts). */
+export const releasePreviewFn = createServerFn({ method: 'GET' })
+  .validator(z.object({ ad_account_id: z.uuid() }))
+  .handler(async ({ data }): Promise<ReleasePreview & { canRefund: boolean }> => {
     const actor = await requireAdmin(PERMISSIONS.AD_ACCOUNTS_ASSIGN)
     const admin = getSupabaseAdminClient()
+    await loadAccessibleAdAccount(admin, data.ad_account_id, actor.organizationId)
+    const preview = await releasePreview(admin, data.ad_account_id)
+    return { ...preview, canRefund: hasPermission(actor, PERMISSIONS.ADJUSTMENTS_CREATE) }
+  })
+
+/** The RPC's refusals are raised as "CODE: message" (000071) — the admin can
+ * act on those, so they're UserErrors; anything else is a real failure. */
+function releaseRpcError(message: string): Error {
+  const coded = /^([A-Z_]+):\s*(.+)$/s.exec(message)
+  return coded ? new UserError(coded[2].trim()) : new Error(message)
+}
+
+export const releaseAccountFn = createServerFn({ method: 'POST' })
+  .validator(releaseSchema)
+  .handler(async ({ data }): Promise<{ assignment_id: string; refund_bdt: string | null; meta: string | null }> => {
+    const actor = await requireAdmin(PERMISSIONS.AD_ACCOUNTS_ASSIGN)
+    const admin = getSupabaseAdminClient()
+    await loadAccessibleAdAccount(admin, data.ad_account_id, actor.organizationId)
 
     // Capture the holding client before the RPC clears the active assignment.
     const releasedClientId = await currentAssignedClientId(
@@ -173,27 +201,69 @@ export const releaseAccountFn = createServerFn({ method: 'POST' })
       actor.organizationId,
     )
 
-    const { data: id, error } = await admin.rpc('release_ad_account', {
+    let refundUsd: string | null = null
+    let usdRate: string | null = null
+    if (data.balance_action === 'REFUND') {
+      // Crediting money back is an adjustment — same permission as a manual one.
+      if (!hasPermission(actor, PERMISSIONS.ADJUSTMENTS_CREATE)) {
+        throw new UserError("You don't have permission to credit a client's balance back")
+      }
+      const shown = dec(data.unused_usd ?? 0)
+      if (shown.lte(0)) throw new UserError('Nothing to credit back')
+      // Fresh Meta read right before writing: spend may have moved on since
+      // the dialog opened, and the client can't be credited for spend it made.
+      const fresh = await releasePreview(admin, data.ad_account_id)
+      if (fresh.refundBlocked) throw new UserError(fresh.refundBlocked)
+      if (fresh.unusedUsd == null || dec(fresh.unusedUsd).lt(shown)) {
+        throw new UserError(
+          `Spend on Meta moved on: ${formatUsd(fresh.unusedUsd ?? '0')} is unused now, not ${formatUsd(shown.toFixed(2))}. Close and reopen Release to see the new figure.`,
+        )
+      }
+      refundUsd = shown.toFixed(2)
+      usdRate = fresh.usdRate
+    }
+
+    const { data: result, error } = await admin.rpc('release_ad_account_with_balance', {
       p_account_id: data.ad_account_id,
       p_actor: actor.id,
       p_organization_id: actor.organizationId,
       p_notes: data.notes ?? null,
+      p_balance_action: data.balance_action,
+      p_unused_usd: data.unused_usd ?? null,
+      p_refund_usd: refundUsd,
+      p_usd_rate: usdRate,
     })
-    if (error) throw new Error(rpcErrorMessage(error.message))
+    if (error) throw releaseRpcError(error.message)
+    const r = result as { assignment_id: string; refund_bdt: string | number; refund_usd: string | number }
+
+    // The limit went down by the refund: lower Meta's spend cap to match, so
+    // the credited headroom can't be spent. Never throws; a failure flags
+    // meta_sync_pending and the daily retry picks it up.
+    let meta: string | null = null
+    if (refundUsd) {
+      meta = await syncAndPersistAdAccountSpendCap(data.ad_account_id, {
+        actorUserId: actor.id,
+        source: 'release-refund',
+      })
+    }
 
     if (releasedClientId) {
+      const label = await accountLabel(data.ad_account_id, actor.organizationId)
       await notifyClientMembers(releasedClientId, {
         type: 'ACCOUNT_RELEASED',
         title: 'Ad account released',
-        message: `${await accountLabel(
-          data.ad_account_id,
-          actor.organizationId,
-        )} is no longer assigned to you`,
+        message: refundUsd
+          ? `${label} is no longer assigned to you. Its unused ${formatUsd(refundUsd)} (${formatBdt(String(r.refund_bdt))}) was credited to your balance.`
+          : `${label} is no longer assigned to you`,
         entityType: 'AD_ACCOUNT',
         entityId: data.ad_account_id,
       })
     }
-    return { assignment_id: id as string }
+    return {
+      assignment_id: r.assignment_id,
+      refund_bdt: refundUsd ? String(r.refund_bdt) : null,
+      meta,
+    }
   })
 
 export const transferAccountFn = createServerFn({ method: 'POST' })

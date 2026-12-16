@@ -431,6 +431,15 @@ function ClientDueReport() {
           csv: (r) => netOf(r.client_id)?.adCreditBdt ?? '',
         },
         {
+          header: 'Spent Over Limit',
+          align: 'right',
+          cell: (r) => {
+            const f = netOf(r.client_id)
+            return f ? formatBdt(f.overLimitBdt) : '—'
+          },
+          csv: (r) => netOf(r.client_id)?.overLimitBdt ?? '',
+        },
+        {
           header: 'Net Receivable',
           align: 'right',
           cell: (r) => (

@@ -300,7 +300,7 @@ function AccountDetailPage() {
         {(canManage || (canAssign && isAssigned)) && (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="outline" size="icon">
+            <Button variant="outline" size="icon" aria-label="Account actions">
               <MoreHorizontal className="size-4" />
             </Button>
           </DropdownMenuTrigger>
@@ -705,6 +705,10 @@ function AccountDetailPage() {
         open={releaseOpen}
         onOpenChange={setReleaseOpen}
         account={account}
+        canMoveCredit={
+          canManageMeta && account.status === 'ACTIVE' && Boolean(account.external_account_id)
+        }
+        onMoveCredit={() => setMoveCreditOpen(true)}
       />
       <MoveCreditDialog
         open={moveCreditOpen}

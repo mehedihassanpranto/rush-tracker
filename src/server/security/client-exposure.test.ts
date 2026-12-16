@@ -88,6 +88,13 @@ describe.skipIf(!creds)('public key / signed-in user exposure', () => {
     ['total_outstanding_due', () => ({ p_organization_id: ORG_ZERO })],
     ['find_auth_user_by_email', () => ({ p_email: email })],
     ['client_financials', () => ({ p_client_id: NIL })],
+    [
+      'release_ad_account_with_balance',
+      () => ({
+        p_account_id: NIL, p_actor: NIL, p_organization_id: ORG_ZERO, p_notes: null,
+        p_balance_action: 'KEEP', p_unused_usd: null, p_refund_usd: null, p_usd_rate: null,
+      }),
+    ],
   ]
 
   for (const [fn, args] of privileged) {
