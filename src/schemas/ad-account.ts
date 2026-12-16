@@ -79,6 +79,14 @@ export const assignSchema = z.object({
 export const releaseSchema = z.object({
   ad_account_id: z.uuid(),
   notes: optionalText,
+  /**
+   * What happens to the client's unused balance (migration 000071): REFUND
+   * credits it back, KEEP leaves it on the account, NONE when there's none
+   * (or Meta couldn't be read). Moving it is Move credit, before releasing.
+   */
+  balance_action: z.enum(['NONE', 'KEEP', 'REFUND']).default('NONE'),
+  /** The unused balance the dialog showed, USD — what REFUND credits back. */
+  unused_usd: z.coerce.number().min(0).max(10_000_000).optional(),
 })
 
 export const transferSchema = z.object({

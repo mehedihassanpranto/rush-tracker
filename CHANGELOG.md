@@ -6,6 +6,56 @@ changes — see the "Changelog convention" note in `CLAUDE.md`.
 
 ---
 
+## 2026-12-16
+
+**Net Credit counted Meta's cap, not what the client paid for.** DF IT
+Solutions (CL-0003) showed a Net Credit of $185.93 the owner knew was wrong:
+the unused balance was Meta `spend_cap − spent`, so it counted headroom above
+the billed limit (Meta caps raised by hand) and ignored spend past it. Now
+(`net-due.ts`, `net-due.service.ts`), over active USD accounts:
+- unused ad balance = Σ max(0, min(limit, Meta cap) − spent) — the same
+  measure Move credit already used;
+- spent over limit = Σ max(0, spent − limit), added to the net (it's owed but
+  not billed yet);
+- net = ledger due + spent over limit − unused. Display only, as before.
+- The agency and client net cards show a "Spent over limit" card only when
+  there is some; the Client Due Report gets a "Spent Over Limit" column.
+
+**Releasing an account settles its unused balance (migration 000071).**
+Releasing used to close the assignment and nothing else: what the client had
+paid for and not spent stayed on the account, and the next holder could spend
+it unbilled. The Release dialog now reads the account live from Meta, shows
+billed limit / Meta cap / spent / unused (≈ BDT) and any spend past the limit,
+and when something is unused asks — no default:
+- **Credit it back**: `release_ad_account_with_balance` posts a REDUCE_DUE
+  adjustment (unused × the account's USD rate, via `create_adjustment`),
+  lowers the limit by the same amount and releases, in one locked step; the
+  server then pushes the lower cap to Meta (a failure flags
+  `meta_sync_pending`, never undoes the credit). Needs the Create adjustments
+  permission; refused while the account's cap is out of sync, a limit request
+  or a platform-pending credit move is open, or the client has no rate. The
+  server re-reads Meta first and refuses if spend moved on.
+- **Move it** to another of the client's accounts: opens Move credit; release
+  afterwards (a pool account's move waits for the platform, as before).
+- **Leave it on the account**: recorded in the release audit row.
+- Nothing unused, or Meta unreadable: a plain release, as before.
+The old `release_ad_account()` stays for backward compatibility.
+- Known gap: on a pool account, crediting the client back doesn't change what
+  the platform billed the agency for that limit.
+- The account page's icon-only actions button is now labelled "Account
+  actions" (screen readers had no name for it).
+- Tests: `net-due.test.ts` (the reported case's figures), `release-balance.test.ts` (live:
+  refund/keep, org isolation, guards), the new RPC in the client-exposure
+  denial list, `e2e/release-balance.spec.ts` (plain release when Meta is
+  unreadable; a choice required; Move opens Move credit; credit-back refused
+  when the server can't re-read Meta; Leave it recorded; both themes, phone).
+  Meta is inert in e2e, so the spec rewrites only the preview response in the
+  browser — the release itself hits the real server.
+
+**Staging was paused.** Supabase paused the free staging project after a
+quiet week, which failed every live-DB test (`fetch failed`, e.g. PR #44's
+CI). Restored through the Management API.
+
 ## 2026-12-01
 
 **Ad account requests box, collapsible.** On the agency's Ad Accounts page the

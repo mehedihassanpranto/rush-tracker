@@ -154,10 +154,15 @@ short; detail belongs in the changelog.
   `SECURITY DEFINER` RPCs (`approve_limit_request`, `approve_payment`,
   `submit_payment`, assign/release/transfer). Errors raised as `CODE: message`
   are unwrapped by `friendlyRpcError()`.
-- **Net Receivable / Amount Payable** = ledger due − unused ad balance
-  (Σ max(0, spend_cap − spent), active USD accounts) — display only, never
-  stored (`src/lib/money/net-due.ts`, `net-due.fns.ts`). Client sees ≥ $0 plus
-  a credit balance; agency sees "Net Credit". Clients never see Meta Due.
+- **Net Receivable / Amount Payable** = ledger due + spent over limit −
+  unused ad balance, over active USD accounts: unused = Σ max(0, min(limit,
+  Meta cap) − spent), over = Σ max(0, spent − limit) (owner, 2026-12-16; the
+  billed limit, not Meta's cap, is what the client paid for) — display only,
+  never stored (`src/lib/money/net-due.ts`, `net-due.service.ts`). Client sees
+  ≥ $0 plus a credit balance; agency sees "Net Credit". Clients never see Meta
+  Due. Releasing an account settles its unused balance through
+  `release_ad_account_with_balance` (000071) — never close an assignment
+  without it.
 - **USD rate**: `adAccountUsdRate()` (`src/server/exchange-rates/rate.service.ts`)
   — the account's `usd_rate` wins; `0` means inherit the client's rate.
   Assign/transfer copy the client's rate onto the account (000057), so a

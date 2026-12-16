@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { dec } from '@/lib/money/money'
-import { accountAdCreditUsd, netDueFigures } from '@/lib/money/net-due'
+import { accountAdCreditUsd, accountOverLimitUsd, netDueFigures } from '@/lib/money/net-due'
 import type { NetDueFigures } from '@/lib/money/net-due'
 import { bdtToUsd, resolveAccountUsdRate } from '@/server/exchange-rates/rate.service'
 import { refreshMetaSnapshots } from '@/server/meta/meta-snapshot.server'
@@ -9,6 +9,7 @@ import type { SnapshotRow } from '@/server/meta/meta-snapshot.server'
 interface AssignedAccount extends SnapshotRow {
   external_account_id: string
   usd_rate: string | number
+  current_limit_usd: string | number
   meta_amount_spent: string | number | null
   meta_spend_cap: string | number | null
   meta_currency: string | null
@@ -21,7 +22,8 @@ interface AssignedAccount extends SnapshotRow {
  * The CALLER authorizes: every id in `clients` must already be checked to
  * belong to the caller's organization (or to the signed-in client).
  *
- * Ad credit comes from the client's ACTIVE assignments only. With `live`, each
+ * Ad credit and spend over limit come from the client's ACTIVE assignments
+ * only, measured against each account's billed limit (net-due.ts). With `live`, each
  * linked account is read straight from Meta (saving the snapshot as a side
  * effect); an account Meta doesn't return falls back to its saved snapshot,
  * and one with neither counts in `unreadAccounts`. Without `live` (the
@@ -40,7 +42,7 @@ export async function netDueForClients(
   const { data, error } = await admin
     .from('ad_account_assignments')
     .select(
-      'client_id, account:ad_accounts(id, name, external_account_id, is_platform, organization_id, usd_rate, meta_amount_spent, meta_spend_cap, meta_currency, meta_refreshed_at)',
+      'client_id, account:ad_accounts(id, name, external_account_id, is_platform, organization_id, usd_rate, current_limit_usd, meta_amount_spent, meta_spend_cap, meta_currency, meta_refreshed_at)',
     )
     .in('client_id', clients.map((c) => c.id))
     .eq('status', 'ACTIVE')
@@ -65,6 +67,8 @@ export async function netDueForClients(
   for (const client of clients) {
     let creditUsd = dec(0)
     let creditBdt = dec(0)
+    let overUsd = dec(0)
+    let overBdt = dec(0)
     let unread = 0
     for (const { account } of byClient.get(client.id) ?? []) {
       const m = live.get(account.id)
@@ -81,11 +85,15 @@ export async function netDueForClients(
         unread++
         continue
       }
-      const usd = accountAdCreditUsd(figures)
-      if (usd == null) continue
-      const rate = resolveAccountUsdRate(account.usd_rate, client.usd_rate)
+      const input = { ...figures, limit_usd: String(account.current_limit_usd ?? 0) }
+      const usd = accountAdCreditUsd(input)
+      const over = accountOverLimitUsd(input)
+      if (usd == null || over == null) continue
+      const rate = dec(resolveAccountUsdRate(account.usd_rate, client.usd_rate))
       creditUsd = creditUsd.plus(dec(usd))
-      creditBdt = creditBdt.plus(dec(usd).times(dec(rate)).toDecimalPlaces(2))
+      creditBdt = creditBdt.plus(dec(usd).times(rate).toDecimalPlaces(2))
+      overUsd = overUsd.plus(dec(over))
+      overBdt = overBdt.plus(dec(over).times(rate).toDecimalPlaces(2))
     }
     const dueBdt = String(client.current_due ?? 0)
     result.set(
@@ -95,6 +103,8 @@ export async function netDueForClients(
         grossDueUsd: bdtToUsd(dueBdt, String(client.usd_rate ?? 0)),
         adCreditUsd: creditUsd.toFixed(2),
         adCreditBdt: creditBdt.toFixed(2),
+        overLimitUsd: overUsd.toFixed(2),
+        overLimitBdt: overBdt.toFixed(2),
         unreadAccounts: unread,
       }),
     )
