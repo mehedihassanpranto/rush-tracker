@@ -6,6 +6,43 @@ changes — see the "Changelog convention" note in `CLAUDE.md`.
 
 ---
 
+## 2026-12-17
+
+**PR #45 shipped.** Migration 000071 applied to production first (counts and
+dues identical before/after; the new function is service-role only), then
+merged; the live bundle carried the new Release dialog about a minute later.
+
+**Dollar ledger, part 1 — dollars beside taka (migration 000072).** The owner
+decided the client ledger moves from taka to dollars: rate changes (130 → 134
+…) made every BDT↔USD conversion a hassle. Decisions:
+- the client owes **dollars**; a taka payment converts once, when approved, at
+  the client's rate (the admin may change it), and keeps taka + rate + dollars;
+- history gets dollar values too, rebuilt **oldest-first**: each taka payment
+  pays the oldest unpaid top-ups at their own billed rates (old taka
+  adjustment debits at the rate of the top-up before them);
+- clients will see dollars with "≈ ৳" at their rate (part 2).
+
+Part 1 changes nothing anyone sees:
+- `debit_usd`/`credit_usd` on `ledger_entries`, `usd_rate`/`amount_usd` on
+  `payments` and `adjustments` (nullable until history is converted);
+- every money function also writes dollars: `approve_limit_request` (top-up =
+  the approved dollars; prepayment at the approved rate), `approve_payment`
+  (+ optional `p_usd_rate`, default the client's rate), `create_adjustment`
+  (+ optional `p_amount_usd`/`p_usd_rate` — give either currency),
+  `reverse_financial_transaction` (mirrors dollars; refuses unconverted
+  history), and the release refund now credits the exact unused dollars;
+- `client_financials_usd()` — the dollar due;
+- `usd_cutover_preview()` / `usd_cutover_apply(expected)` fill dollars into
+  history. Apply runs only with the per-client dues the owner signed off and
+  refuses if anything moved (`CUTOVER_CHANGED`); taka columns never change.
+  A reversal in history isn't supported (none in production).
+- Production figures on 2026-12-17 (Python rebuild, to be re-checked against
+  the SQL preview before sign-off): DF IT $144.72, Arrow Internal $130.00,
+  IK Parves $80.84, Firoz Friend $37.00 — ৳52,091.22 → $392.56 in all.
+- Tests: `client-usd-ledger.test.ts` (live: each writer's dollars, a worked
+  cutover with an advance payment, refusal on changed figures, no double
+  apply), release refund in exact dollars, new functions denied to the public.
+
 ## 2026-12-16
 
 **Net Credit counted Meta's cap, not what the client paid for.** DF IT
