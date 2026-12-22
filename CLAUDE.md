@@ -154,6 +154,10 @@ short; detail belongs in the changelog.
   `SECURITY DEFINER` RPCs (`approve_limit_request`, `approve_payment`,
   `submit_payment`, assign/release/transfer). Errors raised as `CODE: message`
   are unwrapped by `friendlyRpcError()`.
+- **Dollar ledger** (owner, 2026-12-17; 000072): the client owes dollars.
+  Every new `ledger_entries` row carries `debit_usd`/`credit_usd` beside the
+  taka — any new writer must set both; history gets them only through
+  `usd_cutover_apply()`. Taka columns are history, never rewritten.
 - **Net Receivable / Amount Payable** = ledger due + spent over limit −
   unused ad balance, over active USD accounts: unused = Σ max(0, min(limit,
   Meta cap) − spent), over = Σ max(0, spent − limit) (owner, 2026-12-16; the

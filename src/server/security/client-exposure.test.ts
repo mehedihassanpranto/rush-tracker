@@ -88,6 +88,9 @@ describe.skipIf(!creds)('public key / signed-in user exposure', () => {
     ['total_outstanding_due', () => ({ p_organization_id: ORG_ZERO })],
     ['find_auth_user_by_email', () => ({ p_email: email })],
     ['client_financials', () => ({ p_client_id: NIL })],
+    ['client_financials_usd', () => ({ p_client_id: NIL })],
+    ['usd_cutover_preview', () => ({})],
+    ['usd_cutover_apply', () => ({ p_expected: { [NIL]: '0' } })],
     [
       'release_ad_account_with_balance',
       () => ({

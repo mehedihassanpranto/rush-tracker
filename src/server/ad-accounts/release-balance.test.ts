@@ -156,6 +156,14 @@ describe.skipIf(!creds)('release with balance — database rules', () => {
     expect(await accountRow(acc.refund)).toEqual({ current_limit_usd: 379.5, status: 'AVAILABLE' })
     expect(await assignmentStatus(acc.refund)).toEqual({ status: 'RELEASED', closing_limit_usd: 379.5 })
     expect(await ledgerCredits()).toEqual([{ type: 'ADJUSTMENT_CREDIT', credit_bdt: 15665 }])
+    // 000072: the dollars credited are the unused balance itself, not taka ÷ rate.
+    const { data: usd } = await admin
+      .from('ledger_entries')
+      .select('credit_usd')
+      .eq('client_id', client)
+      .eq('type', 'ADJUSTMENT_CREDIT')
+      .single()
+    expect(usd).toEqual({ credit_usd: 120.5 })
 
     const { data: adj } = await admin
       .from('adjustments')
