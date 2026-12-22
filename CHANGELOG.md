@@ -6,6 +6,40 @@ changes — see the "Changelog convention" note in `CLAUDE.md`.
 
 ---
 
+## 2026-12-22
+
+**Dollar ledger live on production.** PR #46 (000072) was applied to
+production first (counts and dues identical before/after), then merged. With
+the owner's sign-off on each client's figure, `usd_cutover_apply()` filled
+dollars into all 501 past ledger rows: DF IT $144.72, IK Parves $80.84, Firoz
+Friend $37.00, Arrow Internal $130.00 — $392.56 in all, the same ৳52,091.22
+as before. Taka columns unchanged; one audit row per client. Screens still
+show taka until part 2.
+
+**Pay back and Close client (migrations 000073–000074).** A client that stops
+is owed the unused balance on its ad accounts, in taka at a rate:
+- **Pay back** (client page, while the client holds a credit; Approve
+  payments): records money handed back — dollars, the rate, the taka paid,
+  method and reference. Can't exceed the credit. A new `PAYBACK` ledger entry
+  (a debit), reversible like any other; the client is notified.
+- **Close client** (client page; Manage clients + Assign ad accounts + Create
+  adjustments): reads every active account live from Meta, then in ONE
+  transaction releases them all, credits each unused balance back, charges
+  spend past the billed limit (on by default; the account's limit is raised
+  to what was spent so the next holder doesn't inherit it), records the
+  payback (optional; Approve payments) and marks the client inactive. Refused
+  while a limit request or payment is pending or an account can't be read
+  from Meta; the server re-reads Meta before writing and refuses if spend
+  moved on. Meta spend caps are pushed afterwards (a failure is flagged and
+  retried, never rolls money back).
+- The dialogs work in dollars with "≈ ৳". The page's taka figures stay as
+  they are until part 2, so after a close the taka due can be a few paisa off
+  zero (history was converted at each top-up's own rate).
+- Tests: `client-close.test.ts` (live: limits, all-or-nothing, scoping,
+  reversal), `close-client.test.ts` (unit), `e2e/client-close.spec.ts`
+  (both themes, phone width — the accounts table used to widen the dialog
+  past a phone's screen).
+
 ## 2026-12-17
 
 **PR #45 shipped.** Migration 000071 applied to production first (counts and

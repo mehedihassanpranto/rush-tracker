@@ -156,8 +156,11 @@ short; detail belongs in the changelog.
   are unwrapped by `friendlyRpcError()`.
 - **Dollar ledger** (owner, 2026-12-17; 000072): the client owes dollars.
   Every new `ledger_entries` row carries `debit_usd`/`credit_usd` beside the
-  taka — any new writer must set both; history gets them only through
-  `usd_cutover_apply()`. Taka columns are history, never rewritten.
+  taka — any new writer must set both. History was converted on production
+  2026-12-22 (`usd_cutover_apply()` — never run it again). Taka columns are
+  history, never rewritten. Money handed back to a client is a `PAYBACK` row
+  via `record_client_payback()` (capped at its dollar credit); a leaving
+  client goes through `close_client()` (000074, one transaction).
 - **Net Receivable / Amount Payable** = ledger due + spent over limit −
   unused ad balance, over active USD accounts: unused = Σ max(0, min(limit,
   Meta cap) − spent), over = Σ max(0, spent − limit) (owner, 2026-12-16; the
@@ -264,6 +267,8 @@ short; detail belongs in the changelog.
 - Dev only: `noStaleWorkerSockets()` in `vite.config.ts` stops Vite pooling
   connections to the Nitro dev worker (the worker closes them after ~5 s idle
   → random "socket hang up" overlay). Don't remove it.
+- Dev only: e2e in a git worktree needs its own `npm ci` — a symlinked
+  `node_modules` makes Vite refuse the dev server's entry files.
 - Dev only: a dep Vite's startup scan misses re-bundles React on a cold
   server's first page ("reading 'useEffect'", 504 Outdated Optimize Dep —
   CI's first e2e test). Add it to `optimizeDeps.include`; `DEBUG=vite:deps`
