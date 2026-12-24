@@ -44,6 +44,8 @@ describe.skipIf(!creds)('dashboard period totals (000067)', () => {
     otherClient = cs!.find((c) => c.organization_id === other)!.id
     const row = (c: string, o: string, type: string, at: string, usd: number | null, dr: number, cr: number) => ({
       client_id: c, organization_id: o, type, created_at: at, usd_amount: usd, debit_bdt: dr, credit_bdt: cr,
+      // Dollars at ৳130 (the ledger requires them since 000075).
+      debit_usd: dr > 0 ? (usd ?? 0) : 0, credit_usd: cr > 0 ? Math.round((cr * 100) / 130) / 100 : 0,
       reference_type: type === 'PAYMENT' ? 'PAYMENT' : 'LIMIT_REQUEST', description: SUFFIX,
     })
     const { error: lErr } = await admin.from('ledger_entries').insert([

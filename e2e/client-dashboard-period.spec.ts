@@ -47,8 +47,8 @@ test.beforeAll(async () => {
   if (sErr) throw new Error(sErr.message)
   const now = new Date().toISOString()
   await admin.from('ledger_entries').insert([
-    { client_id: f.clientA, organization_id: f.orgA, type: 'LIMIT_APPROVAL', reference_type: 'LIMIT_REQUEST', usd_amount: 20, debit_bdt: 2600, credit_bdt: 0, created_at: now, description: 'e2e client dashboard' },
-    { client_id: f.clientA, organization_id: f.orgA, type: 'PAYMENT', reference_type: 'PAYMENT', debit_bdt: 0, credit_bdt: 1000, created_at: now, description: 'e2e client dashboard' },
+    { client_id: f.clientA, organization_id: f.orgA, type: 'LIMIT_APPROVAL', reference_type: 'LIMIT_REQUEST', usd_amount: 20, debit_bdt: 2600, credit_bdt: 0, debit_usd: 20, credit_usd: 0, created_at: now, description: 'e2e client dashboard' },
+    { client_id: f.clientA, organization_id: f.orgA, type: 'PAYMENT', reference_type: 'PAYMENT', debit_bdt: 0, credit_bdt: 1000, debit_usd: 0, credit_usd: 7.69, created_at: now, description: 'e2e client dashboard' },
   ])
 })
 
