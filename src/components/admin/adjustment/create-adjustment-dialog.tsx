@@ -190,8 +190,8 @@ export function CreateAdjustmentDialog({
           )}
 
           <div className="space-y-2">
-            <Label>Reason (visible on statement)</Label>
-            <Input value={reason} onChange={(e) => setReason(e.target.value)} />
+            <Label htmlFor="adjust-reason">Reason (visible on statement)</Label>
+            <Input id="adjust-reason" value={reason} onChange={(e) => setReason(e.target.value)} />
           </div>
           <div className="space-y-2">
             <Label>Internal note (optional, admin-only)</Label>
