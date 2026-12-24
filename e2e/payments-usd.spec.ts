@@ -10,6 +10,7 @@ import type { Page } from '@playwright/test'
  * payment has neither yet.
  */
 
+let clientId = ''
 let approvedNumber = ''
 let approvedId = ''
 let pendingNumber = ''
@@ -36,6 +37,7 @@ test.beforeAll(async () => {
     .select('id')
     .single()
   if (error) throw new Error(error.message)
+  clientId = client.id as string
 
   const { data: rows, error: payErr } = await admin
     .from('payments')
@@ -52,6 +54,17 @@ test.beforeAll(async () => {
   approvedNumber = approved.payment_number as string
   approvedId = approved.id as string
   pendingNumber = rows.find((r) => r.status === 'PENDING')!.payment_number as string
+})
+
+// An extra active client in agency A changes the plan usage that
+// subscription.spec.ts checks ("1 / 5") — remove it.
+test.afterAll(async () => {
+  if (!clientId) return
+  const admin = adminClient(loadE2EEnv())
+  await admin.from('payments').delete().eq('client_id', clientId)
+  await admin.from('notifications').delete().eq('client_id', clientId)
+  await admin.from('audit_logs').delete().eq('entity_id', clientId)
+  await admin.from('clients').delete().eq('id', clientId)
 })
 
 test.describe('payments in dollars', () => {
