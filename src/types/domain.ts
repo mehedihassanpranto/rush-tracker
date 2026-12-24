@@ -288,6 +288,8 @@ export type LedgerEntryType =
   | 'ADJUSTMENT_DEBIT'
   | 'ADJUSTMENT_CREDIT'
   | 'REVERSAL'
+  /** Money the agency handed back to a client holding a credit (000073). */
+  | 'PAYBACK'
 
 export interface LedgerEntry {
   id: string

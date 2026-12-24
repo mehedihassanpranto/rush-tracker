@@ -4,7 +4,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useServerFn } from '@tanstack/react-start'
 import {
   ArrowLeft,
+  Banknote,
   Bell,
+  DoorClosed,
   HandCoins,
   MoreHorizontal,
   Pencil,
@@ -28,6 +30,7 @@ import {
   listClientLedgerFn,
 } from '@/server/ledger/ledger.fns'
 import { listAdjustmentsFn } from '@/server/adjustments/adjustment.fns'
+import { clientDollarBalanceFn } from '@/server/clients/client-close.fns'
 import { listClientLimitRequestsFn } from '@/server/limit-requests/limit-request.fns'
 import { listUsableMetaAdAccountsFn } from '@/server/meta/meta.fns'
 import { clientNetReceivableFn } from '@/server/finance/net-due.fns'
@@ -48,6 +51,8 @@ import { ResetMfaDialog } from '@/components/security/reset-mfa-dialog'
 import { CreateAdjustmentDialog } from '@/components/admin/adjustment/create-adjustment-dialog'
 import { ReverseDialog } from '@/components/admin/adjustment/reverse-dialog'
 import { RequestPaymentDialog } from '@/components/admin/payment/request-payment-dialog'
+import { PaybackDialog } from '@/components/admin/client/payback-dialog'
+import { CloseClientDialog } from '@/components/admin/client/close-client-dialog'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -119,6 +124,11 @@ function ClientDetailPage() {
   const canSeeLedger = hasPermission(user, PERMISSIONS.LEDGER_VIEW)
   const canSeeAdjustments = hasPermission(user, PERMISSIONS.ADJUSTMENTS_VIEW)
   const canSeeRequests = hasPermission(user, PERMISSIONS.LIMIT_REQUESTS_VIEW)
+  // Pay back is money leaving the business; Close client releases accounts
+  // and posts adjustments (client-close.fns.ts checks all of these too).
+  const canPayback = hasPermission(user, PERMISSIONS.PAYMENTS_APPROVE)
+  const canCloseClient =
+    canManageClient && canAssign && canAdjust
 
   const queryClient = useQueryClient()
   const getClient = useServerFn(getClientFn)
@@ -130,6 +140,7 @@ function ClientDetailPage() {
   const listLedger = useServerFn(listClientLedgerFn)
   const listAdjustments = useServerFn(listAdjustmentsFn)
   const listLimitRequests = useServerFn(listClientLimitRequestsFn)
+  const getDollarBalance = useServerFn(clientDollarBalanceFn)
   const setMembershipStatus = useServerFn(setClientMembershipStatusFn)
 
   const [editOpen, setEditOpen] = useState(false)
@@ -137,6 +148,8 @@ function ClientDetailPage() {
   const [loginOpen, setLoginOpen] = useState(false)
   const [adjustOpen, setAdjustOpen] = useState(false)
   const [requestPayOpen, setRequestPayOpen] = useState(false)
+  const [paybackOpen, setPaybackOpen] = useState(false)
+  const [closeOpen, setCloseOpen] = useState(false)
   const [editLoginTarget, setEditLoginTarget] = useState<ClientUserRow | null>(
     null,
   )
@@ -157,6 +170,13 @@ function ClientDetailPage() {
     queryKey: ['client-accounts', clientId],
     queryFn: () => listAccounts({ data: { client_id: clientId } }),
   })
+  // Pay back shows only while the client holds a credit (dollar due < 0).
+  const { data: dollarBalance } = useQuery({
+    queryKey: ['client-dollar-balance', clientId],
+    queryFn: () => getDollarBalance({ data: { client_id: clientId } }),
+    enabled: canPayback,
+  })
+  const holdsCredit = !!dollarBalance && Number(dollarBalance.creditUsd) > 0
 
   // Same bulk Meta fetch that powers the ad accounts list page's
   // Remaining/Meta Due columns (two Graph API calls total, not one per
@@ -274,6 +294,22 @@ function ClientDetailPage() {
           <Button variant="outline" onClick={() => setAdjustOpen(true)}>
             <SlidersHorizontal className="size-4" />
             Adjustment
+          </Button>
+        )}
+        {canPayback && holdsCredit && (
+          <Button variant="outline" onClick={() => setPaybackOpen(true)}>
+            <Banknote className="size-4" />
+            Pay back
+          </Button>
+        )}
+        {canCloseClient && (client.status === 'ACTIVE' || (accounts?.length ?? 0) > 0) && (
+          <Button
+            variant="outline"
+            className="text-danger hover:text-danger"
+            onClick={() => setCloseOpen(true)}
+          >
+            <DoorClosed className="size-4" />
+            Close client
           </Button>
         )}
         {canManageClient && (
@@ -710,6 +746,18 @@ function ClientDetailPage() {
         open={requestPayOpen}
         onOpenChange={setRequestPayOpen}
         fixedClientId={clientId}
+      />
+      <PaybackDialog
+        open={paybackOpen}
+        onOpenChange={setPaybackOpen}
+        clientId={clientId}
+        clientName={client.name}
+      />
+      <CloseClientDialog
+        open={closeOpen}
+        onOpenChange={setCloseOpen}
+        clientId={clientId}
+        clientName={client.name}
       />
       <ReverseDialog
         open={reverseEntry !== null}
