@@ -11,7 +11,7 @@ import {
 } from '@/server/payment-requests/payment-request.fns'
 import { hasPermission } from '@/lib/auth/types'
 import { PERMISSIONS } from '@/lib/permissions/permissions'
-import { formatBdt } from '@/lib/money/money'
+import { formatBdt, formatRate, formatUsd } from '@/lib/money/currency'
 import { PageHeader } from '@/components/shared/page-header'
 import { StatusBadge } from '@/components/shared/status-badge'
 import { RequestPaymentDialog } from '@/components/admin/payment/request-payment-dialog'
@@ -130,7 +130,19 @@ function PaymentRequestsPage() {
                   )}
                 </TableCell>
                 <TableCell className="text-right font-medium">
-                  {formatBdt(r.requested_amount_bdt)}
+                  {r.requested_amount_usd != null ? (
+                    <span
+                      className="inline-flex flex-col items-end leading-tight"
+                      title={r.usd_rate ? `At ${formatRate(r.usd_rate)} per $1 when requested` : undefined}
+                    >
+                      <span className="num">{formatUsd(r.requested_amount_usd)}</span>
+                      <span className="num text-xs font-normal text-muted-foreground">
+                        {formatBdt(r.requested_amount_bdt)}
+                      </span>
+                    </span>
+                  ) : (
+                    <span className="num">{formatBdt(r.requested_amount_bdt)}</span>
+                  )}
                 </TableCell>
                 <TableCell className="text-muted-foreground">
                   {fmtDate(r.due_date)}

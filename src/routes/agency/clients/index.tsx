@@ -9,7 +9,8 @@ import { listAdAccountsFn } from '@/server/ad-accounts/ad-account.fns'
 import { listUsableMetaAdAccountsFn } from '@/server/meta/meta.fns'
 import { agencyNetReceivableFn } from '@/server/finance/net-due.fns'
 import { receivableView } from '@/lib/money/net-due'
-import { dec, formatBdt, formatUsd } from '@/lib/money/money'
+import { dec, formatUsd } from '@/lib/money/money'
+import { OwesBdt } from '@/components/shared/owes'
 import { hasPermission } from '@/lib/auth/types'
 import { PERMISSIONS } from '@/lib/permissions/permissions'
 import { PageHeader } from '@/components/shared/page-header'
@@ -141,8 +142,8 @@ function ClientsPage() {
               <TableHead>Name</TableHead>
               <TableHead>Company</TableHead>
               <TableHead className="text-center">Active accounts</TableHead>
-              <TableHead className="text-right">Gross receivable (BDT)</TableHead>
-              <TableHead className="text-right">Gross receivable (USD)</TableHead>
+              <TableHead className="text-right">Owes (USD)</TableHead>
+              <TableHead className="text-right">Owes (BDT)</TableHead>
               <TableHead className="text-right">Unused ad balance</TableHead>
               <TableHead className="text-right">Net receivable (USD)</TableHead>
               <TableHead>Status</TableHead>
@@ -194,10 +195,10 @@ function ClientsPage() {
                   {client.active_accounts}
                 </TableCell>
                 <TableCell className="num text-right font-medium">
-                  {formatBdt(client.current_due)}
-                </TableCell>
-                <TableCell className="num text-right text-muted-foreground">
                   {formatUsd(client.current_due_usd)}
+                </TableCell>
+                <TableCell className="text-right text-muted-foreground">
+                  <OwesBdt usd={client.current_due_usd} rate={client.usd_rate} />
                 </TableCell>
                 <TableCell className="num text-right text-muted-foreground">
                   {net?.byClient[client.id]

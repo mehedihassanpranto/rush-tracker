@@ -4,6 +4,7 @@ import type { NetDueFigures } from '@/lib/money/net-due'
 import { getSupabaseAdminClient } from '@/lib/supabase/admin.server'
 import { requirePlatformAdmin } from '@/server/auth/guards.server'
 import { writeAudit } from '@/server/audit/audit.service'
+import { organizationDollarDues } from '@/server/clients/dollar-dues.service'
 import { assertPlanAllows } from '@/server/subscription/plan-limits.service'
 import { DEPLOYMENT_ORGANIZATION_ID } from '@/lib/organizations/deployment-org'
 import {
@@ -787,7 +788,10 @@ export interface AgencySupportData {
     client_code: string
     name: string
     status: string
-    current_due: string
+    /** What the client owes, in dollars (client_dues_usd). */
+    current_due_usd: string
+    /** Taka per dollar, or null when it can't convert. */
+    usd_rate: string | null
     /** Gross due minus unused ad credit, from saved Meta snapshots only —
      * this view never calls Meta (net-due.service.ts). */
     net: NetDueFigures | null
@@ -805,8 +809,8 @@ export interface AgencySupportData {
     transaction_number: string
     created_at: string
     type: string
-    debit_bdt: string
-    credit_bdt: string
+    debit_usd: string
+    credit_usd: string
     description: string | null
     client_name: string | null
   }>
@@ -854,12 +858,12 @@ export const getAgencySupportDataFn = createServerFn({ method: 'GET' })
       admin
         .from('ledger_entries')
         .select(
-          'id, transaction_number, created_at, type, debit_bdt, credit_bdt, description, client_id',
+          'id, transaction_number, created_at, type, debit_usd, credit_usd, description, client_id',
         )
         .eq('organization_id', data.id)
         .order('created_at', { ascending: false })
         .limit(100),
-      admin.rpc('all_client_dues', { p_organization_id: data.id }),
+      organizationDollarDues(admin, data.id),
     ])
 
     const grantedIds = (accountsRes.data ?? []).map(
@@ -877,13 +881,7 @@ export const getAgencySupportDataFn = createServerFn({ method: 'GET' })
         : accountQuery.eq('organization_id', data.id)
     const { data: accounts } = await accountQuery
 
-    const dueByClient = new Map<string, string>()
-    for (const row of (duesRes.data ?? []) as Array<{
-      client_id: string
-      current_due: string | number
-    }>) {
-      dueByClient.set(row.client_id, String(row.current_due))
-    }
+    const dueByClient = new Map(duesRes.map((r) => [r.client_id, r]))
 
     const clientRows = (clientsRes.data ?? []) as Array<{
       id: string
@@ -902,7 +900,8 @@ export const getAgencySupportDataFn = createServerFn({ method: 'GET' })
       organization,
       clients: clientRows.map((c) => ({
         ...c,
-        current_due: dueByClient.get(c.id) ?? '0',
+        current_due_usd: dueByClient.get(c.id)?.current_due_usd ?? '0.00',
+        usd_rate: dueByClient.get(c.id)?.usd_rate ?? null,
         net: netByClient.get(c.id) ?? null,
       })),
       adAccounts: (accounts ?? []) as AgencySupportData['adAccounts'],
@@ -917,8 +916,8 @@ export const getAgencySupportDataFn = createServerFn({ method: 'GET' })
         transaction_number: l.transaction_number,
         created_at: l.created_at,
         type: l.type,
-        debit_bdt: l.debit_bdt,
-        credit_bdt: l.credit_bdt,
+        debit_usd: String(l.debit_usd),
+        credit_usd: String(l.credit_usd),
         description: l.description,
         client_name: nameByClient.get(l.client_id) ?? null,
       })),

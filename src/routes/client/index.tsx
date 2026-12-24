@@ -16,6 +16,7 @@ import { formatBdt, formatUsd } from '@/lib/money/money'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { StatStrip } from '@/components/shared/stat-strip'
+import { owesStats } from '@/components/shared/owes'
 import { NetDueCards } from '@/components/shared/net-due-cards'
 import { PeriodSection } from '@/components/dashboard/period-section'
 import { StatusBadge } from '@/components/shared/status-badge'
@@ -26,22 +27,21 @@ export const Route = createFileRoute('/client/')({
 })
 
 type StatKey = keyof ClientDashboardStats
-type Money = 'bdt' | 'usd'
 
 const SUMMARY: Array<{
   label: string
   stat: StatKey
-  money?: Money
-  dueStyle?: boolean
+  usd?: boolean
+  /** Needs billing.view (the server sends null without it). */
+  billing?: boolean
   to?: string
 }> = [
   { label: 'Active ad accounts', stat: 'activeAccounts', to: '/client/ad-accounts' },
   { label: 'Pending limit requests', stat: 'pendingLimitRequests', to: '/client/limit-requests' },
-  { label: 'Total approved limit', stat: 'totalApprovedUsd', money: 'usd' },
-  { label: 'Total billed', stat: 'totalBilledBdt', money: 'bdt' },
-  { label: 'Total paid', stat: 'totalPaidBdt', money: 'bdt', to: '/client/due' },
-  { label: 'Current due', stat: 'currentDueBdt', money: 'bdt', dueStyle: true, to: '/client/due' },
-  // The USD due is "Outstanding" in the Amount Payable row above.
+  { label: 'Total approved limit', stat: 'totalApprovedUsd', usd: true },
+  { label: 'Total billed (USD)', stat: 'totalBilledUsd', usd: true, billing: true },
+  { label: 'Total paid (USD)', stat: 'totalPaidUsd', usd: true, billing: true, to: '/client/due' },
+  // Then Owes (USD) / Owes (BDT) — owesStats().
 ]
 
 function ClientDashboard() {
@@ -142,27 +142,29 @@ function ClientDashboard() {
           headline figures. */}
       <StatStrip
         loading={isLoading}
-        stats={SUMMARY.filter((item) => seesBilling || item.money !== 'bdt').map((item) => {
-          const raw = stats?.[item.stat] ?? undefined
-          return {
-            label: item.label,
-            value:
-              raw === undefined || raw === null
-                ? '—'
-                : item.money === 'bdt'
-                  ? formatBdt(raw)
-                  : item.money === 'usd'
+        stats={[
+          ...SUMMARY.filter((item) => seesBilling || !item.billing).map((item) => {
+            const raw = stats?.[item.stat] ?? undefined
+            return {
+              label: item.label,
+              value:
+                raw === undefined || raw === null
+                  ? '—'
+                  : item.usd
                     ? formatUsd(raw)
                     : Number(raw).toLocaleString(),
-            to: item.to,
-            tone:
-              item.dueStyle && raw != null
-                ? Number(raw) > 0
-                  ? ('due' as const)
-                  : ('clear' as const)
-                : undefined,
-          }
-        })}
+              to: item.to,
+            }
+          }),
+          ...(seesBilling
+            ? stats?.currentDueUsd != null
+              ? owesStats(stats.currentDueUsd, stats.usdRate).map((s) => ({ ...s, to: '/client/due' }))
+              : [
+                  { label: 'Owes (USD)', value: '—' },
+                  { label: 'Owes (BDT)', value: '—' },
+                ]
+            : []),
+        ]}
       />
 
       <div className="grid gap-4 lg:grid-cols-2">
@@ -225,8 +227,10 @@ function ClientDashboard() {
               {sections?.paymentRequests.map((r) => (
                 <li key={r.id} className="flex items-center justify-between py-2">
                   <span className="font-mono text-xs">{r.request_number}</span>
-                  <span className="font-medium">
-                    {formatBdt(r.requested_amount_bdt)}
+                  <span className="num font-medium">
+                    {r.requested_amount_usd != null
+                      ? formatUsd(r.requested_amount_usd)
+                      : formatBdt(r.requested_amount_bdt)}
                   </span>
                   <StatusBadge status={r.status} />
                 </li>
@@ -268,10 +272,10 @@ function ClientDashboard() {
                   <span className="text-muted-foreground">
                     {e.description ?? '—'}
                   </span>
-                  <span className="font-medium">
-                    {Number(e.debit_bdt) > 0
-                      ? `+${formatBdt(e.debit_bdt)}`
-                      : `−${formatBdt(e.credit_bdt)}`}
+                  <span className="num font-medium">
+                    {Number(e.debit_usd) > 0
+                      ? `+${formatUsd(e.debit_usd)}`
+                      : `−${formatUsd(e.credit_usd)}`}
                   </span>
                 </li>
               ))}

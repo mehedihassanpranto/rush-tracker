@@ -4,7 +4,7 @@ import { useServerFn } from '@tanstack/react-start'
 import { BookText } from 'lucide-react'
 
 import { listLedgerFn } from '@/server/ledger/ledger.fns'
-import { formatBdt } from '@/lib/money/money'
+import { formatBdt, formatUsd } from '@/lib/money/money'
 import { PageHeader } from '@/components/shared/page-header'
 import { StatusBadge } from '@/components/shared/status-badge'
 import { Card } from '@/components/ui/card'
@@ -52,8 +52,9 @@ function LedgerPage() {
               <TableHead>Client</TableHead>
               <TableHead>Type</TableHead>
               <TableHead>Description</TableHead>
-              <TableHead className="text-right">Debit</TableHead>
-              <TableHead className="text-right">Credit</TableHead>
+              <TableHead className="text-right">Debit (USD)</TableHead>
+              <TableHead className="text-right">Credit (USD)</TableHead>
+              <TableHead className="text-right whitespace-nowrap">Taka recorded</TableHead>
               <TableHead>Date</TableHead>
             </TableRow>
           </TableHeader>
@@ -61,7 +62,7 @@ function LedgerPage() {
             {isLoading &&
               Array.from({ length: 5 }).map((_, i) => (
                 <TableRow key={i}>
-                  <TableCell colSpan={7}>
+                  <TableCell colSpan={8}>
                     <Skeleton className="h-6 w-full" />
                   </TableCell>
                 </TableRow>
@@ -69,7 +70,7 @@ function LedgerPage() {
 
             {!isLoading && (entries?.length ?? 0) === 0 && (
               <TableRow>
-                <TableCell colSpan={7}>
+                <TableCell colSpan={8}>
                   <div className="flex flex-col items-center gap-2 py-10 text-center text-sm text-muted-foreground">
                     <BookText className="size-8 opacity-40" />
                     No ledger entries yet.
@@ -105,23 +106,32 @@ function LedgerPage() {
                 {/* Debit and credit move money in opposite directions, so
                     they should never look identical at a glance. The empty
                     side is dimmed so the eye lands on the real figure. */}
-                <TableCell className="text-right">
-                  {Number(e.debit_bdt) > 0 ? (
+                <TableCell className="num text-right">
+                  {Number(e.debit_usd) > 0 ? (
                     <span className="font-medium text-foreground">
-                      {formatBdt(e.debit_bdt)}
+                      {formatUsd(e.debit_usd)}
                     </span>
                   ) : (
                     <span className="text-muted-foreground/40">—</span>
                   )}
                 </TableCell>
-                <TableCell className="text-right">
-                  {Number(e.credit_bdt) > 0 ? (
+                <TableCell className="num text-right">
+                  {Number(e.credit_usd) > 0 ? (
                     <span className="font-medium text-[var(--success)]">
-                      {formatBdt(e.credit_bdt)}
+                      {formatUsd(e.credit_usd)}
                     </span>
                   ) : (
                     <span className="text-muted-foreground/40">—</span>
                   )}
+                </TableCell>
+                {/* The taka written on the row when it happened — a record,
+                    never used to work out a due. */}
+                <TableCell className="num text-right text-muted-foreground">
+                  {Number(e.debit_bdt) > 0
+                    ? formatBdt(e.debit_bdt)
+                    : Number(e.credit_bdt) > 0
+                      ? formatBdt(e.credit_bdt)
+                      : '—'}
                 </TableCell>
                 <TableCell className="whitespace-nowrap text-muted-foreground">
                   {fmtDate(e.created_at)}

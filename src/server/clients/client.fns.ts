@@ -5,7 +5,7 @@ import { provisionClientLogin } from '@/server/clients/client-login.server'
 import { requireAdmin } from '@/server/auth/guards.server'
 import { writeAudit } from '@/server/audit/audit.service'
 import { assertPlanAllows } from '@/server/subscription/plan-limits.service'
-import { bdtToUsd } from '@/server/exchange-rates/rate.service'
+import { organizationDollarDues } from '@/server/clients/dollar-dues.service'
 import { applyRateToClientAccounts } from '@/server/clients/client-rate.service'
 import { loadTeam, saveAccess } from '@/server/team/team-access.service'
 import { normalizeClientPermissions } from '@/lib/permissions/client-permissions'
@@ -21,10 +21,10 @@ import {
 } from '@/schemas/client'
 import type { Client } from '@/types/domain'
 
-/** Client list row with active-account count and current due (BDT + USD approx). */
+/** Client list row with active-account count and its dollar due (taka is
+ * shown as current_due_usd × usd_rate). */
 export interface ClientListItem extends Client {
   active_accounts: number
-  current_due: string
   current_due_usd: string
 }
 
@@ -52,29 +52,15 @@ export const listClientsFn = createServerFn({ method: 'GET' }).handler(
       counts.set(id, (counts.get(id) ?? 0) + 1)
     }
 
-    // Current due per client, ledger-derived (spec §35). Best-effort: if the
-    // aggregate isn't available, the list still renders with 0 dues.
-    const dueByClient = new Map<string, string>()
-    const { data: dueRows } = await admin.rpc('all_client_dues', {
-      p_organization_id: actor.organizationId,
-    })
-    for (const r of (dueRows ?? []) as Array<{
-      client_id: string
-      current_due: string | number
-    }>) {
-      dueByClient.set(r.client_id, String(r.current_due))
-    }
+    // Dollar due per client, ledger-derived (spec §35; 000075).
+    const dues = await organizationDollarDues(admin, actor.organizationId)
+    const dueByClient = new Map(dues.map((d) => [d.client_id, d.current_due_usd]))
 
-    return (clients as Array<Client>).map((c) => {
-      const dueBdt = dueByClient.get(c.id) ?? '0'
-      // Each client carries its own USD rate (spec: per-client billing rate).
-      return {
-        ...c,
-        active_accounts: counts.get(c.id) ?? 0,
-        current_due: dueBdt,
-        current_due_usd: bdtToUsd(dueBdt, c.usd_rate),
-      }
-    })
+    return (clients as Array<Client>).map((c) => ({
+      ...c,
+      active_accounts: counts.get(c.id) ?? 0,
+      current_due_usd: dueByClient.get(c.id) ?? '0.00',
+    }))
   },
 )
 

@@ -11,7 +11,7 @@ import {
   getMyPaymentProofUrlFn,
   listMyPaymentsFn,
 } from '@/server/payments/payment.fns'
-import { formatBdt } from '@/lib/money/money'
+import { formatBdt, formatBdtOf, formatRate, formatUsd, rateNote } from '@/lib/money/currency'
 import { ProofViewerDialog } from '@/components/shared/proof-viewer'
 import { PageHeader } from '@/components/shared/page-header'
 import { StatusBadge } from '@/components/shared/status-badge'
@@ -86,7 +86,12 @@ function DuePage() {
     setProofId(id)
   }
 
-  const hasOutstanding = due && Number(due.outstanding) > 0
+  // Payable when dollars are owed and, with a rate, some taka is still
+  // uncovered by payments awaiting review.
+  const hasOutstanding =
+    due != null &&
+    Number(due.current_due_usd) > 0 &&
+    (due.max_submit_bdt == null || Number(due.max_submit_bdt) > 0)
 
   return (
     <div>
@@ -105,39 +110,59 @@ function DuePage() {
       {isLoading || !due ? (
         <Skeleton className="mb-6 h-24 w-full" />
       ) : (
-        <div className="mb-6 grid gap-3 sm:grid-cols-3">
+        <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
           <Card>
             <CardContent className="py-4">
-              <CardDescription>Current Due</CardDescription>
+              <CardDescription>Owes (USD)</CardDescription>
               <div
-                className={`mt-1 text-2xl font-semibold ${
-                  Number(due.current_due) > 0
+                className={`num mt-1 text-2xl font-semibold ${
+                  Number(due.current_due_usd) > 0
                     ? 'text-red-600 dark:text-red-400'
                     : 'text-emerald-600 dark:text-emerald-400'
                 }`}
+                data-testid="owes-usd"
               >
-                {formatBdt(due.current_due)}
+                {formatUsd(due.current_due_usd)}
               </div>
-              {Number(due.current_due) === 0 && (
+              {Number(due.current_due_usd) === 0 && (
                 <p className="mt-0.5 text-xs text-muted-foreground">
                   You're all settled up
+                </p>
+              )}
+              {Number(due.current_due_usd) < 0 && (
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  Below zero: you hold a credit
                 </p>
               )}
             </CardContent>
           </Card>
           <Card>
             <CardContent className="py-4">
-              <CardDescription>Pending (awaiting review)</CardDescription>
-              <div className="mt-1 text-2xl font-semibold">
-                {formatBdt(due.pending_total)}
+              <CardDescription>Owes (BDT)</CardDescription>
+              <div className="num mt-1 text-2xl font-semibold" data-testid="owes-bdt">
+                {formatBdtOf(due.current_due_usd, due.usd_rate) ?? '—'}
               </div>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                {rateNote(due.usd_rate)}
+              </p>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="py-4">
+              <CardDescription>Pending (awaiting review)</CardDescription>
+              <div className="num mt-1 text-2xl font-semibold">
+                {formatBdt(due.pending_bdt)}
+              </div>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Converted to dollars when approved
+              </p>
             </CardContent>
           </Card>
           <Card>
             <CardContent className="py-4">
               <CardDescription>You can still pay</CardDescription>
-              <div className="mt-1 text-2xl font-semibold">
-                {formatBdt(due.outstanding)}
+              <div className="num mt-1 text-2xl font-semibold" data-testid="max-submit">
+                {due.max_submit_bdt != null ? formatBdt(due.max_submit_bdt) : '—'}
               </div>
             </CardContent>
           </Card>
@@ -153,6 +178,7 @@ function DuePage() {
             <TableRow>
               <TableHead>Payment</TableHead>
               <TableHead className="text-right">Amount</TableHead>
+              <TableHead className="text-right whitespace-nowrap">USD credited</TableHead>
               <TableHead>Send to</TableHead>
               <TableHead>Status</TableHead>
               <TableHead>Date</TableHead>
@@ -163,7 +189,7 @@ function DuePage() {
           <TableBody>
             {(payments?.length ?? 0) === 0 && (
               <TableRow>
-                <TableCell colSpan={7}>
+                <TableCell colSpan={8}>
                   <div className="py-8 text-center text-sm text-muted-foreground">
                     No payments yet.
                   </div>
@@ -175,8 +201,17 @@ function DuePage() {
                 <TableCell className="font-mono text-xs">
                   {p.payment_number}
                 </TableCell>
-                <TableCell className="text-right font-medium">
+                <TableCell className="num text-right font-medium">
                   {formatBdt(p.amount_bdt)}
+                </TableCell>
+                <TableCell className="num text-right text-muted-foreground">
+                  {p.amount_usd != null ? (
+                    <span title={p.usd_rate ? `at ${formatRate(p.usd_rate)} per $1` : undefined}>
+                      {formatUsd(p.amount_usd)}
+                    </span>
+                  ) : (
+                    <span title="Converted to dollars when approved">—</span>
+                  )}
                 </TableCell>
                 <TableCell className="text-muted-foreground">
                   {p.payment_method ?? '—'}
@@ -221,7 +256,9 @@ function DuePage() {
       <PayDialog
         open={payOpen}
         onOpenChange={setPayOpen}
-        outstanding={due?.outstanding ?? '0'}
+        owesUsd={due?.current_due_usd ?? '0'}
+        rate={due?.usd_rate ?? null}
+        maxBdt={due?.max_submit_bdt ?? null}
       />
       <ProofViewerDialog
         open={proofId !== null}

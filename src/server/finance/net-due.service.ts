@@ -2,9 +2,23 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { dec } from '@/lib/money/money'
 import { accountAdCreditUsd, accountOverLimitUsd, netDueFigures } from '@/lib/money/net-due'
 import type { NetDueFigures } from '@/lib/money/net-due'
-import { bdtToUsd, resolveAccountUsdRate } from '@/server/exchange-rates/rate.service'
+import { resolveAccountUsdRate } from '@/server/exchange-rates/rate.service'
 import { refreshMetaSnapshots } from '@/server/meta/meta-snapshot.server'
 import type { SnapshotRow } from '@/server/meta/meta-snapshot.server'
+
+/**
+ * LEGACY — DEFERRED TO THE NET CREDIT TASK (docs/USD_SWITCH.md). Net
+ * Receivable still starts from the TAKA ledger due and divides it by the
+ * client's rate, which breaks the dollar-ledger rule (dollars are never
+ * derived from taka). It stays, private to this file, until the Net Credit
+ * fix moves this service onto client_dues_usd(); currency-guard.test.ts
+ * allows it here and nowhere else.
+ */
+function legacyBdtToUsdForNetCredit(bdt: string, rate: string): string {
+  const r = dec(rate)
+  if (r.lte(0)) return '0.00'
+  return dec(bdt).div(r).toDecimalPlaces(2).toFixed(2)
+}
 
 interface AssignedAccount extends SnapshotRow {
   external_account_id: string
@@ -100,7 +114,7 @@ export async function netDueForClients(
       client.id,
       netDueFigures({
         grossDueBdt: dueBdt,
-        grossDueUsd: bdtToUsd(dueBdt, String(client.usd_rate ?? 0)),
+        grossDueUsd: legacyBdtToUsdForNetCredit(dueBdt, String(client.usd_rate ?? 0)),
         adCreditUsd: creditUsd.toFixed(2),
         adCreditBdt: creditBdt.toFixed(2),
         overLimitUsd: overUsd.toFixed(2),

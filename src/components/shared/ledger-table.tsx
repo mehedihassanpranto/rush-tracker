@@ -21,24 +21,30 @@ function fmtDate(value: string): string {
   })
 }
 
+/** The taka on the row as recorded — whichever side it was on. */
+function recordedTaka(e: LedgerEntryWithBalance): string {
+  if (Number(e.debit_bdt) > 0) return formatBdt(e.debit_bdt)
+  if (Number(e.credit_bdt) > 0) return formatBdt(e.credit_bdt)
+  return '—'
+}
+
 /**
- * Ledger table with running balance (spec §36, §37). Optionally shows a
- * per-row reverse action for admins with adjustments.create.
+ * Ledger table with running balance (spec §36, §37), in DOLLARS — the
+ * ledger's authoritative amounts (docs/USD_SWITCH.md). "Taka recorded" is
+ * the taka written on the row when it happened (a payment's taka, a top-up's
+ * taka at its rate) — a record, never used to work out a balance. Optionally
+ * shows a per-row reverse action for admins with adjustments.create.
  */
 export function LedgerTable({
   entries,
   showBalance = true,
-  showUsdAmount = false,
   onReverse,
 }: {
   entries: Array<LedgerEntryWithBalance>
   showBalance?: boolean
-  /** Show the originating USD amount (approved limit request / payment). */
-  showUsdAmount?: boolean
   onReverse?: (entry: LedgerEntryWithBalance) => void
 }) {
-  const cols =
-    6 + (showUsdAmount ? 1 : 0) + (showBalance ? 1 : 0) + (onReverse ? 1 : 0)
+  const cols = 7 + (showBalance ? 1 : 0) + (onReverse ? 1 : 0)
   return (
     <Card className="p-0">
       <Table>
@@ -47,12 +53,10 @@ export function LedgerTable({
             <TableHead>Transaction</TableHead>
             <TableHead>Type</TableHead>
             <TableHead>Description</TableHead>
-            <TableHead className="text-right">Debit</TableHead>
-            <TableHead className="text-right">Credit</TableHead>
-            {showUsdAmount && (
-              <TableHead className="text-right">Amount (USD)</TableHead>
-            )}
-            {showBalance && <TableHead className="text-right">Balance</TableHead>}
+            <TableHead className="text-right">Debit (USD)</TableHead>
+            <TableHead className="text-right">Credit (USD)</TableHead>
+            <TableHead className="text-right whitespace-nowrap">Taka recorded</TableHead>
+            {showBalance && <TableHead className="text-right">Balance (USD)</TableHead>}
             <TableHead>Date</TableHead>
             {onReverse && <TableHead className="text-right">Actions</TableHead>}
           </TableRow>
@@ -78,22 +82,18 @@ export function LedgerTable({
               <TableCell className="max-w-xs truncate text-muted-foreground">
                 {e.description ?? '—'}
               </TableCell>
-              <TableCell className="text-right">
-                {Number(e.debit_bdt) > 0 ? formatBdt(e.debit_bdt) : '—'}
+              <TableCell className="num text-right">
+                {Number(e.debit_usd) > 0 ? formatUsd(e.debit_usd) : '—'}
               </TableCell>
-              <TableCell className="text-right">
-                {Number(e.credit_bdt) > 0 ? formatBdt(e.credit_bdt) : '—'}
+              <TableCell className="num text-right">
+                {Number(e.credit_usd) > 0 ? formatUsd(e.credit_usd) : '—'}
               </TableCell>
-              {showUsdAmount && (
-                <TableCell className="text-right">
-                  {e.usd_amount !== null && Number(e.usd_amount) > 0
-                    ? formatUsd(e.usd_amount)
-                    : '—'}
-                </TableCell>
-              )}
+              <TableCell className="num text-right text-muted-foreground">
+                {recordedTaka(e)}
+              </TableCell>
               {showBalance && (
-                <TableCell className="text-right font-medium">
-                  {formatBdt(e.balance_after)}
+                <TableCell className="num text-right font-medium">
+                  {formatUsd(e.balance_after_usd)}
                 </TableCell>
               )}
               <TableCell className="whitespace-nowrap text-muted-foreground">

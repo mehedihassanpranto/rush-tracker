@@ -5,7 +5,7 @@ import { useServerFn } from '@tanstack/react-start'
 import { Plus, SlidersHorizontal } from 'lucide-react'
 
 import { listAdjustmentsFn } from '@/server/adjustments/adjustment.fns'
-import { formatBdt } from '@/lib/money/money'
+import { formatBdt, formatUsd } from '@/lib/money/money'
 import { hasPermission } from '@/lib/auth/types'
 import { PERMISSIONS } from '@/lib/permissions/permissions'
 import { PageHeader } from '@/components/shared/page-header'
@@ -67,7 +67,8 @@ function AdjustmentsPage() {
               <TableHead>Number</TableHead>
               <TableHead>Client</TableHead>
               <TableHead>Type</TableHead>
-              <TableHead className="text-right">Amount</TableHead>
+              <TableHead className="text-right">Amount (USD)</TableHead>
+              <TableHead className="text-right whitespace-nowrap">Taka recorded</TableHead>
               <TableHead>Reason</TableHead>
               <TableHead>Date</TableHead>
             </TableRow>
@@ -76,7 +77,7 @@ function AdjustmentsPage() {
             {isLoading &&
               Array.from({ length: 4 }).map((_, i) => (
                 <TableRow key={i}>
-                  <TableCell colSpan={6}>
+                  <TableCell colSpan={7}>
                     <Skeleton className="h-6 w-full" />
                   </TableCell>
                 </TableRow>
@@ -84,7 +85,7 @@ function AdjustmentsPage() {
 
             {!isLoading && (adjustments?.length ?? 0) === 0 && (
               <TableRow>
-                <TableCell colSpan={6}>
+                <TableCell colSpan={7}>
                   <div className="flex flex-col items-center gap-2 py-10 text-center text-sm text-muted-foreground">
                     <SlidersHorizontal className="size-8 opacity-40" />
                     No adjustments yet.
@@ -114,7 +115,10 @@ function AdjustmentsPage() {
                 <TableCell>
                   <StatusBadge status={a.type} />
                 </TableCell>
-                <TableCell className="text-right font-medium">
+                <TableCell className="num text-right font-medium">
+                  {a.amount_usd != null ? formatUsd(a.amount_usd) : '—'}
+                </TableCell>
+                <TableCell className="num text-right text-muted-foreground">
                   {formatBdt(a.amount_bdt)}
                 </TableCell>
                 <TableCell className="max-w-xs truncate text-muted-foreground">

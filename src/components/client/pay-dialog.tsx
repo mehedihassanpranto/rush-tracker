@@ -5,7 +5,7 @@ import { Loader2, Upload } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { submitPaymentFn } from '@/server/payments/payment.fns'
-import { formatBdt } from '@/lib/money/money'
+import { formatBdt, formatBdtOf, formatRate, formatUsd } from '@/lib/money/currency'
 import {
   ALLOWED_PROOF_MIME,
   MAX_PROOF_BYTES,
@@ -33,19 +33,30 @@ import {
 } from '@/components/ui/select'
 
 /**
- * Client submits a payment with proof (spec §42, §44). While pending, the due
- * does not change. Amount cannot exceed the outstanding shown.
+ * Client submits a payment with proof (spec §42, §44). It pays in TAKA; the
+ * due is in dollars and the taka converts once, when the payment is approved
+ * (docs/USD_SWITCH.md). While pending, the due does not change. The amount
+ * can't exceed what's still payable (dollars owed × rate, less payments
+ * awaiting review) — submit_payment enforces the same cap.
  */
 export function PayDialog({
   open,
   onOpenChange,
-  outstanding,
+  owesUsd,
+  rate,
+  maxBdt,
   presetAmount,
   paymentRequestId,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
-  outstanding: string
+  /** What the client owes, in dollars. */
+  owesUsd: string
+  /** The client's taka per dollar, or null when it can't convert. */
+  rate: string | null
+  /** The most taka it can submit now; null = no rate, so no taka cap here
+   * (the server still refuses a payment with nothing owed). */
+  maxBdt: string | null
   presetAmount?: string
   paymentRequestId?: string
 }) {
@@ -70,12 +81,11 @@ export function PayDialog({
   }, [open, presetAmount])
 
   const amountNum = Number(amount)
-  const outstandingNum = Number(outstanding)
   const amountValid =
     amount !== '' &&
     Number.isFinite(amountNum) &&
     amountNum > 0 &&
-    amountNum <= outstandingNum
+    (maxBdt == null || amountNum <= Number(maxBdt))
   const canSubmit = amountValid && file !== null
 
   const mutation = useMutation({
@@ -126,8 +136,16 @@ export function PayDialog({
         <DialogHeader>
           <DialogTitle>Make a payment</DialogTitle>
           <DialogDescription>
-            Outstanding due: {formatBdt(outstanding)}. Your payment is reviewed
-            before it reduces your due.
+            You owe <span className="num">{formatUsd(owesUsd)}</span>
+            {formatBdtOf(owesUsd, rate) != null && (
+              <>
+                {' '}
+                (<span className="num">{formatBdtOf(owesUsd, rate)}</span> at{' '}
+                {formatRate(rate!)} per $1)
+              </>
+            )}
+            . Pay in taka — it's converted to dollars at your rate when the
+            payment is approved.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
@@ -144,7 +162,9 @@ export function PayDialog({
               />
               {amount !== '' && !amountValid && (
                 <p className="text-xs text-destructive">
-                  Enter an amount up to {formatBdt(outstanding)}.
+                  {maxBdt == null
+                    ? 'Enter an amount above zero.'
+                    : `Enter an amount up to ${formatBdt(maxBdt)}.`}
                 </p>
               )}
             </div>

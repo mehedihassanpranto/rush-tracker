@@ -11,6 +11,7 @@ import { formatBdt, formatUsd } from '@/lib/money/money'
 import { hasPermission } from '@/lib/auth/types'
 import { agencyPagePermission } from '@/lib/permissions/agency-roles'
 import { StatStrip } from '@/components/shared/stat-strip'
+import { OwesStacked } from '@/components/shared/owes'
 import { NetDueCards } from '@/components/shared/net-due-cards'
 import { agencyNetReceivableFn } from '@/server/finance/net-due.fns'
 import { PeriodSection } from '@/components/dashboard/period-section'
@@ -166,7 +167,7 @@ function AdminDashboard() {
                   >
                     {c.name}
                   </Link>
-                  <span className="num font-medium">{formatBdt(c.current_due)}</span>
+                  <OwesStacked usd={c.current_due_usd} rate={c.usd_rate} className="font-medium" />
                 </li>
               ))}
             </ul>
@@ -183,8 +184,15 @@ function AdminDashboard() {
                   <span className="text-muted-foreground">
                     {r.client?.name ?? '—'}
                   </span>
-                  <span className="num font-medium">
-                    {formatBdt(r.bdt_charge ?? '0')}
+                  <span className="inline-flex flex-col items-end leading-tight">
+                    <span className="num font-medium">
+                      {formatUsd(r.approved_amount_usd ?? r.requested_amount_usd)}
+                    </span>
+                    {r.bdt_charge != null && (
+                      <span className="num text-xs text-muted-foreground">
+                        {formatBdt(r.bdt_charge)}
+                      </span>
+                    )}
                   </span>
                 </li>
               ))}
@@ -202,7 +210,14 @@ function AdminDashboard() {
                   <span className="text-muted-foreground">
                     {p.client?.name ?? '—'}
                   </span>
-                  <span className="num font-medium">{formatBdt(p.amount_bdt)}</span>
+                  <span className="inline-flex flex-col items-end leading-tight">
+                    <span className="num font-medium">{formatBdt(p.amount_bdt)}</span>
+                    {p.amount_usd != null && (
+                      <span className="num text-xs text-muted-foreground">
+                        {formatUsd(p.amount_usd)}
+                      </span>
+                    )}
+                  </span>
                 </li>
               ))}
             </ul>

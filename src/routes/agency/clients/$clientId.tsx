@@ -48,6 +48,7 @@ import { AssignAccountDialog } from '@/components/admin/client/assign-account-di
 import { AddLoginDialog } from '@/components/admin/client/add-login-dialog'
 import { EditLoginDialog } from '@/components/admin/client/edit-login-dialog'
 import { ResetMfaDialog } from '@/components/security/reset-mfa-dialog'
+import { OwesStacked } from '@/components/shared/owes'
 import { CreateAdjustmentDialog } from '@/components/admin/adjustment/create-adjustment-dialog'
 import { ReverseDialog } from '@/components/admin/adjustment/reverse-dialog'
 import { RequestPaymentDialog } from '@/components/admin/payment/request-payment-dialog'
@@ -402,7 +403,7 @@ function ClientDetailPage() {
                 <TableRow>
                   <TableHead>Code</TableHead>
                   <TableHead>Account</TableHead>
-                  <TableHead className="text-right">Current balance</TableHead>
+                  <TableHead className="text-right">Owes (USD / BDT)</TableHead>
                   <TableHead className="text-right">Per USD</TableHead>
                   <TableHead className="text-right">Current limit</TableHead>
                   <TableHead className="text-right">Remaining</TableHead>
@@ -455,9 +456,14 @@ function ClientDetailPage() {
                       </div>
                     </TableCell>
                     <TableCell className="text-right text-muted-foreground">
-                      {a.current_client
-                        ? formatBdt(a.current_client.current_due)
-                        : '—'}
+                      {a.current_client ? (
+                        <OwesStacked
+                          usd={a.current_client.current_due_usd}
+                          rate={a.current_client.usd_rate}
+                        />
+                      ) : (
+                        '—'
+                      )}
                     </TableCell>
                     <TableCell className="text-right text-muted-foreground">
                       {(() => {
@@ -501,7 +507,6 @@ function ClientDetailPage() {
         <TabsContent value="ledger">
           <LedgerTable
             entries={ledger ?? []}
-            showUsdAmount
             onReverse={canAdjust ? (e) => setReverseEntry(e) : undefined}
           />
         </TabsContent>
@@ -513,7 +518,8 @@ function ClientDetailPage() {
                 <TableRow>
                   <TableHead>Number</TableHead>
                   <TableHead>Type</TableHead>
-                  <TableHead className="text-right">Amount</TableHead>
+                  <TableHead className="text-right">Amount (USD)</TableHead>
+                  <TableHead className="text-right whitespace-nowrap">Taka recorded</TableHead>
                   <TableHead>Reason</TableHead>
                   <TableHead>Date</TableHead>
                 </TableRow>
@@ -521,7 +527,7 @@ function ClientDetailPage() {
               <TableBody>
                 {(adjustments?.length ?? 0) === 0 && (
                   <TableRow>
-                    <TableCell colSpan={5}>
+                    <TableCell colSpan={6}>
                       <div className="py-8 text-center text-sm text-muted-foreground">
                         No adjustments.
                       </div>
@@ -536,7 +542,10 @@ function ClientDetailPage() {
                     <TableCell>
                       <StatusBadge status={a.type} />
                     </TableCell>
-                    <TableCell className="text-right font-medium">
+                    <TableCell className="num text-right font-medium">
+                      {a.amount_usd != null ? formatUsd(a.amount_usd) : '—'}
+                    </TableCell>
+                    <TableCell className="num text-right text-muted-foreground">
                       {formatBdt(a.amount_bdt)}
                     </TableCell>
                     <TableCell className="max-w-xs truncate text-muted-foreground">

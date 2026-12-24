@@ -8,6 +8,17 @@ const bdtAmount = z.coerce
   .positive('Must be greater than zero')
   .max(1_000_000_000, 'Amount is too large')
 
+const usdAmount = z.coerce
+  .number({ message: 'Enter a valid amount' })
+  .positive('Must be greater than zero')
+  .max(10_000_000, 'Amount is too large')
+  .refine((v) => /^\d+(\.\d{1,2})?$/.test(String(v)), 'At most two decimals')
+
+const usdRate = z.coerce
+  .number({ message: 'Enter a valid rate' })
+  .positive('Must be greater than zero')
+  .max(100_000, 'Rate is too large')
+
 export const PAYMENT_METHODS = [
   'Brac Bank',
   'DBBL',
@@ -45,6 +56,9 @@ export const paymentApproveSchema = z.object({
   // approve_payment before the ledger credit is written. Omit to approve the
   // amount as submitted.
   amount_bdt: bdtAmount.optional(),
+  // Taka per dollar to convert it at (000072); omit for the client's rate.
+  // The dollars credited are fixed by this, once.
+  usd_rate: usdRate.optional(),
 })
 
 export const paymentRejectSchema = z.object({
@@ -61,7 +75,8 @@ export const paymentListSchema = z.object({
 // Admin requests a payment from a client (spec §46).
 export const paymentRequestCreateSchema = z.object({
   client_id: z.uuid('Select a client'),
-  requested_amount_bdt: bdtAmount,
+  // Dollars asked for (000075); the taka shown is this × the client's rate.
+  requested_amount_usd: usdAmount,
   message: z.string().trim().max(1000).optional(),
   due_date: z
     .string()

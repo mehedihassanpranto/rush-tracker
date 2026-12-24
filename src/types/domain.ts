@@ -99,13 +99,14 @@ export interface Assignment {
 }
 
 /** The current-assignment client fields carried alongside an ad account.
- * current_due is ledger-derived (spec §35), never a stored Client column —
- * merged in from all_client_dues(), not Pick<Client, ...>. */
+ * current_due_usd is ledger-derived (spec §35), never a stored Client column —
+ * merged in from client_dues_usd(), not Pick<Client, ...>. Taka is shown as
+ * current_due_usd × usd_rate. */
 export type AdAccountClient = Pick<
   Client,
   'id' | 'client_code' | 'name' | 'usd_rate'
 > & {
-  current_due: string
+  current_due_usd: string
 }
 
 /** Ad account plus its current active assignment's client, if any. */
@@ -301,8 +302,12 @@ export interface LedgerEntry {
   usd_amount: string | null
   usd_rate: string | null
   bdt_amount: string | null
+  /** Taka billed / received at the time, as recorded — display only. */
   debit_bdt: string
   credit_bdt: string
+  /** Dollars added to / taken off the due — authoritative (000075). */
+  debit_usd: string
+  credit_usd: string
   description: string | null
   created_at: string
 }
@@ -313,15 +318,35 @@ export interface LedgerEntryWithClient extends LedgerEntry {
 
 /** Ledger row with the running balance after it (chronological). */
 export interface LedgerEntryWithBalance extends LedgerEntry {
-  balance_after: string
+  /** Dollars owed after this row. */
+  balance_after_usd: string
 }
 
+/** One client's money, in dollars (000072 / 000075). Taka is only shown, as
+ * dollars × usd_rate (usdToBdt). */
 export interface ClientFinancials {
-  total_debit: string
-  total_credit: string
-  current_due: string
+  /** Dollars of every top-up, less reversed top-ups. */
   total_approved_usd: string
-  /** Current due converted to USD at the current default rate (approximate). */
+  /** Dollars added to the due: top-ups, add-due adjustments, paybacks, reversed credits. */
+  total_billed_usd: string
+  /** Dollars taken off the due. */
+  total_paid_usd: string
+  /** What the client owes, in dollars — authoritative. Below zero = it holds a credit. */
+  current_due_usd: string
+  /** The client's taka per dollar, or null when it can't convert. */
+  usd_rate: string | null
+}
+
+/** A client's dollar dues in an agency-wide list (client_dues_usd). */
+export interface ClientDollarDue {
+  client_id: string
+  client_code: string
+  name: string
+  status: ClientStatus
+  /** Taka per dollar, or null when it can't convert. */
+  usd_rate: string | null
+  total_billed_usd: string
+  total_paid_usd: string
   current_due_usd: string
 }
 
@@ -332,7 +357,11 @@ export interface Adjustment {
   adjustment_number: string
   client_id: string
   type: AdjustmentType
+  /** Taka equivalent recorded with it. */
   amount_bdt: string
+  /** Dollars added to / taken off the due — authoritative (000072). */
+  amount_usd: string | null
+  usd_rate: string | null
   reference_type: string | null
   reference_id: string | null
   reason: string
@@ -380,14 +409,19 @@ export interface Payment {
 }
 
 export interface PaymentWithClient extends Payment {
-  client: Pick<Client, 'id' | 'client_code' | 'name' | 'segment'> | null
+  client: Pick<Client, 'id' | 'client_code' | 'name' | 'segment'> & Partial<Pick<Client, 'usd_rate'>> | null
 }
 
 export interface PaymentRequest {
   id: string
   request_number: string
   client_id: string
+  /** Taka shown when asked: requested_amount_usd × usd_rate (or the taka
+   * asked for, before 000075). */
   requested_amount_bdt: string
+  /** Dollars asked for (000075); null on older requests. */
+  requested_amount_usd: string | null
+  usd_rate: string | null
   status: PaymentRequestStatus
   message: string | null
   due_date: string | null
@@ -400,9 +434,17 @@ export interface PaymentRequestWithClient extends PaymentRequest {
 
 /** Client due snapshot for the pay screen (spec §42, §49). */
 export interface DueSummary {
-  current_due: string
-  pending_total: string
-  outstanding: string // due minus pending (what can still be submitted)
+  /** What the client owes, in dollars. */
+  current_due_usd: string
+  /** The client's taka per dollar, or null when it can't convert. */
+  usd_rate: string | null
+  /** Taka of payments awaiting approval — not yet dollars, so never
+   * subtracted from the due. */
+  pending_bdt: string
+  pending_count: number
+  /** The most taka it can submit now (submit_payment's guard): dollars owed
+   * × rate, less pending taka. null without a usable rate. */
+  max_submit_bdt: string | null
 }
 
 // ---------------------------------------------------------------------------

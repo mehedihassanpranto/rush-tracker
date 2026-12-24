@@ -5,7 +5,7 @@ import { Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { reverseLedgerEntryFn } from '@/server/adjustments/adjustment.fns'
-import { formatBdt } from '@/lib/money/money'
+import { formatUsd } from '@/lib/money/money'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -41,12 +41,12 @@ export function ReverseDialog({
   }, [open])
 
   const amount = entry
-    ? Number(entry.debit_bdt) > 0
-      ? entry.debit_bdt
-      : entry.credit_bdt
+    ? Number(entry.debit_usd) > 0
+      ? entry.debit_usd
+      : entry.credit_usd
     : '0'
   const effect = entry
-    ? Number(entry.debit_bdt) > 0
+    ? Number(entry.debit_usd) > 0
       ? 'reduce the due'
       : 'increase the due'
     : ''
@@ -76,7 +76,7 @@ export function ReverseDialog({
           <DialogDescription>
             {entry ? (
               <>
-                Reverses {entry.transaction_number} ({formatBdt(amount)}). This
+                Reverses {entry.transaction_number} ({formatUsd(amount)}). This
                 will {effect}. The original entry is kept for the record.
               </>
             ) : (

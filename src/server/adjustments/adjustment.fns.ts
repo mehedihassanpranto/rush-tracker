@@ -18,7 +18,7 @@ export const listAdjustmentsFn = createServerFn({ method: 'GET' })
     let query = admin
       .from('adjustments')
       .select(
-        'id, adjustment_number, client_id, type, amount_bdt, reference_type, reference_id, reason, internal_note, created_at, client:clients(id, client_code, name)',
+        'id, adjustment_number, client_id, type, amount_bdt, amount_usd, usd_rate, reference_type, reference_id, reason, internal_note, created_at, client:clients(id, client_code, name)',
       )
       .eq('organization_id', actor.organizationId)
       .order('created_at', { ascending: false })
@@ -38,7 +38,10 @@ export const createAdjustmentFn = createServerFn({ method: 'POST' })
     const { data: id, error } = await admin.rpc('create_adjustment', {
       p_client_id: data.client_id,
       p_type: data.type,
-      p_amount: data.amount_bdt,
+      // Dollars in; the RPC records taka = dollars × the client's rate. The
+      // taka-only path (p_amount) is left for old code during a deploy.
+      p_amount: null,
+      p_amount_usd: data.amount_usd,
       p_reason: data.reason,
       p_internal_note: data.internal_note ?? null,
       p_actor: actor.id,

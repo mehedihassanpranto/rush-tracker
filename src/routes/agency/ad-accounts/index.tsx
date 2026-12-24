@@ -7,7 +7,8 @@ import { toast } from 'sonner'
 
 import { listAdAccountsFn } from '@/server/ad-accounts/ad-account.fns'
 import { refreshAdAccountsMetaFn } from '@/server/meta/meta.fns'
-import { formatBdt, formatCurrencyAmount, formatUsd } from '@/lib/money/money'
+import { formatCurrencyAmount, formatUsd } from '@/lib/money/money'
+import { OwesStacked } from '@/components/shared/owes'
 import {
   formatRefreshedAgo,
   isMetaSnapshotStale,
@@ -160,7 +161,7 @@ function AdAccountsPage() {
               <TableHead>Name</TableHead>
               <TableHead className="hidden 2xl:table-cell">Platform</TableHead>
               <TableHead>Current client</TableHead>
-              <TableHead className="text-right">Current balance</TableHead>
+              <TableHead className="text-right">Owes (USD / BDT)</TableHead>
               <TableHead className="text-right">Per USD</TableHead>
               <TableHead className="text-right">Current limit</TableHead>
               <TableHead className="text-right">Remaining</TableHead>
@@ -248,10 +249,15 @@ function AdAccountsPage() {
                     ? account.current_client.name
                     : '—'}
                 </TableCell>
-                <TableCell className="num text-right text-muted-foreground">
-                  {account.current_client
-                    ? formatBdt(account.current_client.current_due)
-                    : '—'}
+                <TableCell className="text-right text-muted-foreground">
+                  {account.current_client ? (
+                    <OwesStacked
+                      usd={account.current_client.current_due_usd}
+                      rate={account.current_client.usd_rate}
+                    />
+                  ) : (
+                    '—'
+                  )}
                 </TableCell>
                 <TableCell className="num text-right text-muted-foreground">
                   {(() => {

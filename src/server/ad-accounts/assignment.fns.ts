@@ -20,6 +20,7 @@ import { hasPermission } from '@/lib/auth/types'
 import { UserError } from '@/lib/errors/user-error'
 import { dec, formatBdt, formatUsd } from '@/lib/money/money'
 import { assignSchema, releaseSchema, transferSchema } from '@/schemas/ad-account'
+import { clientDollarDue } from '@/server/clients/dollar-dues.service'
 import type {
   AdAccount,
   AdAccountClient,
@@ -82,16 +83,10 @@ export const listClientAccountsFn = createServerFn({ method: 'GET' })
       .eq('organization_id', actor.organizationId)
     if (error) throw new Error(error.message)
 
-    // current_due is ledger-derived (spec §35), never a stored column — one
-    // client_financials() call since every row here shares the same
-    // client_id (single-client RPC, not the bulk all_client_dues()).
-    const { data: financials } = await admin.rpc('client_financials', {
-      p_client_id: data.client_id,
-    })
-    const currentDue = String(
-      (financials as Array<{ current_due: string | number }> | null)?.[0]
-        ?.current_due ?? '0',
-    )
+    // The due is ledger-derived in dollars (spec §35), never a stored
+    // column — one client_financials_usd() call, since every row here shares
+    // the same client_id.
+    const currentDueUsd = await clientDollarDue(admin, data.client_id)
 
     const parsed = (rows ?? []) as unknown as Array<{
       account: AdAccount | null
@@ -103,7 +98,7 @@ export const listClientAccountsFn = createServerFn({ method: 'GET' })
             {
               ...r.account,
               current_client: r.client
-                ? { ...r.client, current_due: currentDue }
+                ? { ...r.client, current_due_usd: currentDueUsd }
                 : null,
             },
           ]

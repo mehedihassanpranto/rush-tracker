@@ -19,6 +19,7 @@ import {
 } from '@/components/ui/table'
 import { receivableView } from '@/lib/money/net-due'
 import { formatBdt, formatUsd } from '@/lib/money/money'
+import { OwesBdt } from '@/components/shared/owes'
 
 /**
  * Support view onto one agency's real books. Read-only, and every open is
@@ -94,7 +95,8 @@ function AgencyDataPage() {
               <TableHead className="pl-6">Code</TableHead>
               <TableHead>Name</TableHead>
               <TableHead>Status</TableHead>
-              <TableHead className="text-right">Gross receivable</TableHead>
+              <TableHead className="text-right">Owes (USD)</TableHead>
+              <TableHead className="text-right">Owes (BDT)</TableHead>
               <TableHead className="text-right">Unused ad balance</TableHead>
               <TableHead className="pr-6 text-right">Net receivable</TableHead>
             </TableRow>
@@ -102,7 +104,7 @@ function AgencyDataPage() {
           <TableBody>
             {clients.length === 0 && (
               <TableRow>
-                <TableCell colSpan={6} className="py-8 text-center text-sm text-muted-foreground">
+                <TableCell colSpan={7} className="py-8 text-center text-sm text-muted-foreground">
                   No clients.
                 </TableCell>
               </TableRow>
@@ -114,7 +116,10 @@ function AgencyDataPage() {
                 <TableCell>
                   <StatusBadge status={c.status} />
                 </TableCell>
-                <TableCell className="num text-right">{formatBdt(c.current_due)}</TableCell>
+                <TableCell className="num text-right">{formatUsd(c.current_due_usd)}</TableCell>
+                <TableCell className="text-right text-muted-foreground">
+                  <OwesBdt usd={c.current_due_usd} rate={c.usd_rate} />
+                </TableCell>
                 <TableCell className="num text-right text-muted-foreground">
                   {c.net ? formatBdt(c.net.adCreditBdt) : '—'}
                 </TableCell>
@@ -189,8 +194,8 @@ function AgencyDataPage() {
               <TableHead>Date</TableHead>
               <TableHead>Client</TableHead>
               <TableHead>Type</TableHead>
-              <TableHead>Debit</TableHead>
-              <TableHead className="pr-6">Credit</TableHead>
+              <TableHead>Debit (USD)</TableHead>
+              <TableHead className="pr-6">Credit (USD)</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -212,10 +217,10 @@ function AgencyDataPage() {
                 <TableCell className="text-sm">{l.client_name ?? '—'}</TableCell>
                 <TableCell className="text-xs text-muted-foreground">{l.type}</TableCell>
                 <TableCell className="num">
-                  {Number(l.debit_bdt) > 0 ? formatBdt(l.debit_bdt) : '—'}
+                  {Number(l.debit_usd) > 0 ? formatUsd(l.debit_usd) : '—'}
                 </TableCell>
                 <TableCell className="num pr-6 text-success">
-                  {Number(l.credit_bdt) > 0 ? formatBdt(l.credit_bdt) : '—'}
+                  {Number(l.credit_usd) > 0 ? formatUsd(l.credit_usd) : '—'}
                 </TableCell>
               </TableRow>
             ))}

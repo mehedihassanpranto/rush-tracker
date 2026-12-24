@@ -31,7 +31,9 @@ import {
   retryMetaSpendCapSyncFn,
   syncAdAccountNameFn,
 } from '@/server/meta/meta.fns'
-import { dec, formatBdt, formatCurrencyAmount, formatUsd } from '@/lib/money/money'
+import { dec, formatCurrencyAmount, formatUsd } from '@/lib/money/money'
+import { rateNote } from '@/lib/money/currency'
+import { OwesBdt } from '@/components/shared/owes'
 import { LOW_BALANCE_THRESHOLD } from '@/lib/meta/thresholds'
 import { canMutateSpendCap } from '@/lib/meta/credential-scope'
 import { hasPermission } from '@/lib/auth/types'
@@ -450,14 +452,31 @@ function AccountDetailPage() {
                   }
                 />
                 {currentClient && (
-                  <InfoRow
-                    label="Current balance"
-                    value={
-                      <span className="num font-medium">
-                        {formatBdt(currentClient.current_due)} due
-                      </span>
-                    }
-                  />
+                  <>
+                    <InfoRow
+                      label="Owes (USD)"
+                      value={
+                        <span className="num font-medium">
+                          {formatUsd(currentClient.current_due_usd)}
+                        </span>
+                      }
+                    />
+                    <InfoRow
+                      label="Owes (BDT)"
+                      value={
+                        <span>
+                          <OwesBdt
+                            usd={currentClient.current_due_usd}
+                            rate={currentClient.usd_rate}
+                            className="font-medium"
+                          />
+                          <span className="block text-xs text-muted-foreground">
+                            {rateNote(currentClient.usd_rate)}
+                          </span>
+                        </span>
+                      }
+                    />
+                  </>
                 )}
                 <InfoRow
                   label="Current limit"

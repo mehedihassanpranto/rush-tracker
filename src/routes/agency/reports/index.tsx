@@ -16,7 +16,8 @@ import {
 import { agencyNetReceivableFn } from '@/server/finance/net-due.fns'
 import { receivableView } from '@/lib/money/net-due'
 import { dec, formatBdt, formatUsd } from '@/lib/money/money'
-import { formatRate } from '@/lib/money/currency'
+import { formatRate, usdToBdt } from '@/lib/money/currency'
+import { OwesBdt } from '@/components/shared/owes'
 import { downloadCsv } from '@/lib/csv/csv'
 import type { CsvColumn } from '@/lib/csv/csv'
 import { PageHeader } from '@/components/shared/page-header'
@@ -375,9 +376,9 @@ function ClientDueReport() {
 
   const totals = (data ?? []).reduce(
     (acc, r) => ({
-      billed: acc.billed.plus(dec(r.total_billed)),
-      paid: acc.paid.plus(dec(r.total_paid)),
-      due: acc.due.plus(dec(r.current_due)),
+      billed: acc.billed.plus(dec(r.total_billed_usd)),
+      paid: acc.paid.plus(dec(r.total_paid_usd)),
+      due: acc.due.plus(dec(r.current_due_usd)),
     }),
     { billed: dec(0), paid: dec(0), due: dec(0) },
   )
@@ -405,22 +406,38 @@ function ClientDueReport() {
           csv: (r) => r.status,
         },
         {
-          header: 'Billed',
+          header: 'Billed (USD)',
           align: 'right',
-          cell: (r) => formatBdt(r.total_billed),
-          csv: (r) => r.total_billed,
+          cell: (r) => formatUsd(r.total_billed_usd),
+          csv: (r) => r.total_billed_usd,
         },
         {
-          header: 'Paid',
+          header: 'Paid (USD)',
           align: 'right',
-          cell: (r) => formatBdt(r.total_paid),
-          csv: (r) => r.total_paid,
+          cell: (r) => formatUsd(r.total_paid_usd),
+          csv: (r) => r.total_paid_usd,
         },
         {
-          header: 'Gross Due',
+          header: 'Owes (USD)',
           align: 'right',
-          cell: (r) => formatBdt(r.current_due),
-          csv: (r) => r.current_due,
+          cell: (r) => <span className="font-medium">{formatUsd(r.current_due_usd)}</span>,
+          csv: (r) => r.current_due_usd,
+        },
+        {
+          header: 'Owes (BDT)',
+          align: 'right',
+          cell: (r) => <OwesBdt usd={r.current_due_usd} rate={r.usd_rate} />,
+          // Dollars × rate, to the paisa — the one taka formula.
+          csv: (r) => {
+            const taka = usdToBdt(r.current_due_usd, r.usd_rate)
+            return taka == null ? '' : dec(taka).toDecimalPlaces(2).toFixed(2)
+          },
+        },
+        {
+          header: 'Rate (৳ per $1)',
+          align: 'right',
+          cell: (r) => (r.usd_rate ? formatRate(r.usd_rate) : '—'),
+          csv: (r) => r.usd_rate ?? '',
         },
         {
           header: 'Unused Ad Balance',

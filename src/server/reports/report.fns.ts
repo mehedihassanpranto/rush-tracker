@@ -8,6 +8,8 @@ import {
 import { requireAdmin } from '@/server/auth/guards.server'
 import { dec } from '@/lib/money/money'
 import { PERMISSIONS } from '@/lib/permissions/permissions'
+import { organizationDollarDues } from '@/server/clients/dollar-dues.service'
+import type { ClientDollarDue } from '@/types/domain'
 
 // ---------------------------------------------------------------------------
 // Shared filters (spec §71). Dates are inclusive calendar days.
@@ -27,32 +29,16 @@ function startOfDay(date: string): string {
 }
 
 // ---------------------------------------------------------------------------
-// Client Due Report (spec §71) — every client, billed / paid / due.
+// Client Due Report (spec §71) — every client, billed / paid / due, in
+// dollars; the page shows taka as dollars × each client's rate.
 // ---------------------------------------------------------------------------
-export interface ClientDueRow {
-  client_id: string
-  client_code: string
-  name: string
-  status: string
-  total_billed: string
-  total_paid: string
-  current_due: string
-}
+export type ClientDueRow = ClientDollarDue
 
 export const clientDueReportFn = createServerFn({ method: 'GET' }).handler(
   async (): Promise<Array<ClientDueRow>> => {
     const actor = await requireAdmin(PERMISSIONS.REPORTS_VIEW)
     const admin = getSupabaseAdminClient()
-    const { data, error } = await admin.rpc('all_client_dues', {
-      p_organization_id: actor.organizationId,
-    })
-    if (error) throw new Error(error.message)
-    return ((data ?? []) as Array<ClientDueRow>).map((r) => ({
-      ...r,
-      total_billed: String(r.total_billed),
-      total_paid: String(r.total_paid),
-      current_due: String(r.current_due),
-    }))
+    return organizationDollarDues(admin, actor.organizationId)
   },
 )
 
