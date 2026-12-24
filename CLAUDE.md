@@ -149,16 +149,22 @@ short; detail belongs in the changelog.
     Employees feature. The `employees`/`client_employees` tables still exist on
     purpose — don't drop them.
 - **Money**: due is never stored — always derived from `ledger_entries`
-  (`client_financials()`). Corrections only add rows (adjustments, reversals);
+  (`client_financials_usd()`). Corrections only add rows (adjustments, reversals);
   approved records are immutable. Multi-step financial writes are row-locked
   `SECURITY DEFINER` RPCs (`approve_limit_request`, `approve_payment`,
   `submit_payment`, assign/release/transfer). Errors raised as `CODE: message`
   are unwrapped by `friendlyRpcError()`.
-- **Dollar ledger** (owner, 2026-12-17; 000072): the client owes dollars.
-  Every new `ledger_entries` row carries `debit_usd`/`credit_usd` beside the
-  taka — any new writer must set both. History was converted on production
-  2026-12-22 (`usd_cutover_apply()` — never run it again). Taka columns are
-  history, never rewritten. Money handed back to a client is a `PAYBACK` row
+- **Dollar ledger** (owner, 2026-12-17; 000072/000075): the client owes
+  dollars. Every `ledger_entries` row carries `debit_usd`/`credit_usd` (NOT
+  NULL since 000075) beside the taka — any new writer must set both. Read dues
+  through `src/server/clients/dollar-dues.service.ts` (`client_dues_usd`,
+  `client_financials_usd`), never the taka functions (kept only for old
+  code). Show taka only as `usdToBdt()` = dollars × the client's rate
+  (`src/lib/money/currency.ts`), labelled "Owes (USD)" / "Owes (BDT)" with
+  the rate; dollars come from taka once, when a payment is approved
+  (`currency-guard.test.ts` enforces it). Taka columns are history, never
+  rewritten. History was converted once on production (2026-12-22); 000075
+  drops the `usd_cutover_*` functions — never recreate or rerun them. Money handed back to a client is a `PAYBACK` row
   via `record_client_payback()` (capped at its dollar credit); a leaving
   client goes through `close_client()` (000074, one transaction).
 - **Net Receivable / Amount Payable** = ledger due + spent over limit −
