@@ -21,7 +21,7 @@ import type {
 const LR_SELECT =
   '*, client:clients(id, client_code, name), ad_account:ad_accounts(id, account_code, name, is_platform)'
 const PAY_SELECT =
-  'id, payment_number, client_id, payment_request_id, amount_bdt, payment_method, transaction_reference, status, submitted_at, reviewed_at, admin_note, rejection_reason, created_at, client:clients(id, client_code, name)'
+  'id, payment_number, client_id, payment_request_id, amount_bdt, usd_rate, amount_usd, payment_method, transaction_reference, status, submitted_at, reviewed_at, admin_note, rejection_reason, created_at, client:clients(id, client_code, name)'
 
 export interface AdminDashboardStats {
   totalClients: number
@@ -355,7 +355,7 @@ export const clientDashboardSectionsFn = createServerFn({
       admin
         .from('payments')
         .select(
-          'id, payment_number, client_id, payment_request_id, amount_bdt, payment_method, transaction_reference, status, submitted_at, reviewed_at, admin_note, rejection_reason, created_at',
+          'id, payment_number, client_id, payment_request_id, amount_bdt, usd_rate, amount_usd, payment_method, transaction_reference, status, submitted_at, reviewed_at, admin_note, rejection_reason, created_at',
         )
         .eq('client_id', cid)
         .order('created_at', { ascending: false })

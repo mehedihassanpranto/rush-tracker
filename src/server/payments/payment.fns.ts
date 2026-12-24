@@ -94,7 +94,7 @@ export const listMyPaymentsFn = createServerFn({ method: 'GET' }).handler(
     const { data, error } = await admin
       .from('payments')
       .select(
-        'id, payment_number, client_id, payment_request_id, amount_bdt, payment_method, transaction_reference, status, submitted_at, reviewed_at, admin_note, rejection_reason, created_at',
+        'id, payment_number, client_id, payment_request_id, amount_bdt, usd_rate, amount_usd, payment_method, transaction_reference, status, submitted_at, reviewed_at, admin_note, rejection_reason, created_at',
       )
       .eq('client_id', membership.clientId)
       .order('created_at', { ascending: false })
@@ -257,7 +257,7 @@ export const listPaymentsFn = createServerFn({ method: 'GET' })
     let query = admin
       .from('payments')
       .select(
-        'id, payment_number, client_id, payment_request_id, amount_bdt, payment_method, transaction_reference, status, submitted_at, reviewed_at, admin_note, rejection_reason, created_at, client:clients(id, client_code, name, segment)',
+        'id, payment_number, client_id, payment_request_id, amount_bdt, usd_rate, amount_usd, payment_method, transaction_reference, status, submitted_at, reviewed_at, admin_note, rejection_reason, created_at, client:clients(id, client_code, name, segment)',
       )
       .eq('organization_id', actor.organizationId)
       .order('created_at', { ascending: false })
@@ -279,7 +279,7 @@ export const getPaymentDetailFn = createServerFn({ method: 'GET' })
     const { data: pay, error } = await admin
       .from('payments')
       .select(
-        'id, payment_number, client_id, payment_request_id, amount_bdt, payment_method, transaction_reference, status, submitted_at, reviewed_at, admin_note, rejection_reason, created_at, client:clients(id, client_code, name, segment)',
+        'id, payment_number, client_id, payment_request_id, amount_bdt, usd_rate, amount_usd, payment_method, transaction_reference, status, submitted_at, reviewed_at, admin_note, rejection_reason, created_at, client:clients(id, client_code, name, segment)',
       )
       .eq('id', data.id)
       .eq('organization_id', actor.organizationId)

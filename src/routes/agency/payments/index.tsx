@@ -5,7 +5,8 @@ import { useServerFn } from '@tanstack/react-start'
 import { Wallet } from 'lucide-react'
 
 import { listPaymentsFn } from '@/server/payments/payment.fns'
-import { formatBdt } from '@/lib/money/money'
+import { formatBdt, formatUsd } from '@/lib/money/money'
+import { formatRate } from '@/lib/money/currency'
 import { PageHeader } from '@/components/shared/page-header'
 import { StatusBadge } from '@/components/shared/status-badge'
 import { railClassName, type RailHealth } from '@/components/shared/status-rail'
@@ -89,6 +90,8 @@ function PaymentsPage() {
               <TableHead>Payment</TableHead>
               <TableHead>Client</TableHead>
               <TableHead className="text-right">Amount</TableHead>
+              <TableHead className="text-right">USD rate</TableHead>
+              <TableHead className="text-right">USD</TableHead>
               <TableHead>Send to</TableHead>
               <TableHead>Status</TableHead>
               <TableHead>Date</TableHead>
@@ -99,7 +102,7 @@ function PaymentsPage() {
             {isLoading &&
               Array.from({ length: 4 }).map((_, i) => (
                 <TableRow key={i}>
-                  <TableCell colSpan={7}>
+                  <TableCell colSpan={9}>
                     <Skeleton className="h-6 w-full" />
                   </TableCell>
                 </TableRow>
@@ -107,7 +110,7 @@ function PaymentsPage() {
 
             {!isLoading && (payments?.length ?? 0) === 0 && (
               <TableRow>
-                <TableCell colSpan={7}>
+                <TableCell colSpan={9}>
                   <div className="flex flex-col items-center gap-2 py-10 text-center text-sm text-muted-foreground">
                     <Wallet className="size-8 opacity-40" />
                     No {filter === 'ALL' ? '' : filter.toLowerCase()} payments.
@@ -130,6 +133,17 @@ function PaymentsPage() {
                 <TableCell>{p.client?.name ?? '—'}</TableCell>
                 <TableCell className="num text-right font-medium">
                   {formatBdt(p.amount_bdt)}
+                </TableCell>
+                {/* Rate and dollars are set when the payment is approved
+                    (000072) — a pending one has neither yet. */}
+                <TableCell
+                  className="num text-right text-muted-foreground"
+                  title={p.usd_rate == null ? 'Converted to dollars when approved' : undefined}
+                >
+                  {p.usd_rate != null ? formatRate(p.usd_rate) : '—'}
+                </TableCell>
+                <TableCell className="num text-right font-medium">
+                  {p.amount_usd != null ? formatUsd(p.amount_usd) : '—'}
                 </TableCell>
                 <TableCell className="text-muted-foreground">
                   {p.payment_method ?? '—'}

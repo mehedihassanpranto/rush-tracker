@@ -87,10 +87,15 @@ export function bdtAtClientRates(rows: Iterable<{ usd: MoneyInput; rate: MoneyIn
   return { bdt: bdt.toString(), missingRate }
 }
 
+/** A rate as taka per dollar, no trailing zeros: "৳134", "৳130.3412". */
+export function formatRate(rate: MoneyInput): string {
+  return `৳${dec(rate).toString()}`
+}
+
 /** "Rate: 1 USD = ৳134" — the basis shown next to taka figures. */
 export function rateNote(rate: MoneyInput | null | undefined): string {
   const r = usableRate(rate)
-  return r == null ? 'BDT rate unavailable' : `Rate: 1 USD = ৳${dec(r).toString()}`
+  return r == null ? 'BDT rate unavailable' : `Rate: 1 USD = ${formatRate(r)}`
 }
 
 /** formatBdt(usd × rate), or null when the rate can't convert. */
