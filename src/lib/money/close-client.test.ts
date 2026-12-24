@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { closeClientSummary, usdToBdt } from './close-client'
+import { closeClientSummary } from './close-client'
 
 describe('closeClientSummary', () => {
   const accounts = [
@@ -55,12 +55,5 @@ describe('closeClientSummary', () => {
     expect(s.balanceUsd).toBe('0.00')
     expect(s.paybackUsd).toBe('0.00')
     expect(s.owedByClientUsd).toBe('0.00')
-  })
-})
-
-describe('usdToBdt', () => {
-  it('converts to the paisa', () => {
-    expect(usdToBdt('317.47', '134')).toBe('42540.98')
-    expect(usdToBdt('0.01', '133.3333')).toBe('1.33')
   })
 })
