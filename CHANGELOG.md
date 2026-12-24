@@ -6,6 +6,28 @@ changes — see the "Changelog convention" note in `CLAUDE.md`.
 
 ---
 
+## 2026-12-24
+
+**Pay back and Close client live.** Migrations 000073–000074 were applied to
+production first (counts and per-client dues identical before/after), then
+PR #47 merged; the new bundle went live within two minutes.
+
+**Payments show the USD rate and dollars** (owner request — to track how many
+dollars each payment paid). After the amount, the Payments list, a payment's
+page and the Payment Collection report (+ CSV) show the rate the payment was
+converted at and the dollars credited. Both are set when a payment is
+approved (000072; history from the 2026-12-22 conversion); a pending payment
+shows a dash until then.
+
+**Currency module** (`src/lib/money/currency.ts`), the first piece of the
+dollar switch (`docs/USD_SWITCH.md`): `usdToBdt()` — dollars × rate — is the
+one taka formula; a missing or zero rate gives dollars only, never a
+default. `formatUsd`/`formatBdt` now round in decimal (a float rounded
+৳1.005 down).
+
+Tests: `currency.test.ts`; e2e `payments-usd.spec.ts` (list, detail, report,
+both themes, phone width).
+
 ## 2026-12-22
 
 **Dollar ledger live on production.** PR #46 (000072) was applied to

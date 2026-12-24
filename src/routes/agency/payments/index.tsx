@@ -90,7 +90,7 @@ function PaymentsPage() {
               <TableHead>Payment</TableHead>
               <TableHead>Client</TableHead>
               <TableHead className="text-right">Amount</TableHead>
-              <TableHead className="text-right">USD rate</TableHead>
+              <TableHead className="text-right whitespace-nowrap">USD rate</TableHead>
               <TableHead className="text-right">USD</TableHead>
               <TableHead>Send to</TableHead>
               <TableHead>Status</TableHead>

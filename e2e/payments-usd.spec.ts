@@ -60,7 +60,12 @@ test.describe('payments in dollars', () => {
   test('the list shows the USD rate and dollars after the amount', async ({ page }) => {
     const errors = watchErrors(page)
     await page.goto('/agency/payments')
-    await page.getByRole('button', { name: 'All', exact: true }).click()
+    // Click only once hydrated — an earlier click is lost and the list stays
+    // on its default Pending tab.
+    await page.waitForLoadState('networkidle')
+    const all = page.getByRole('button', { name: 'All', exact: true })
+    await all.click()
+    await expect(page.getByRole('row').filter({ hasText: approvedNumber })).toBeVisible()
 
     const headers = page.getByRole('columnheader')
     await expect(headers.nth(2)).toHaveText('Amount')
@@ -78,6 +83,7 @@ test.describe('payments in dollars', () => {
 
     await page.screenshot({ path: 'test-results/payments-usd-light.png' })
     await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'))
+    await page.waitForTimeout(300)
     await page.screenshot({ path: 'test-results/payments-usd-dark.png' })
     await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'))
     expect(errors).toEqual([])
@@ -93,10 +99,26 @@ test.describe('payments in dollars', () => {
     expect(errors).toEqual([])
   })
 
+  test('the Payment Collection report has the rate and dollars too', async ({ page }) => {
+    const errors = watchErrors(page)
+    await page.goto('/agency/reports')
+    await page.waitForLoadState('networkidle')
+    await page.getByRole('combobox').first().click()
+    await page.getByRole('option', { name: 'Payment Collection Report' }).click()
+    const row = page.getByRole('row').filter({ hasText: approvedNumber })
+    await expect(row).toBeVisible()
+    await expect(page.getByRole('columnheader', { name: 'USD rate' })).toBeVisible()
+    await expect(row.getByText('৳133.5', { exact: true })).toBeVisible()
+    await expect(row.getByText('$100.00', { exact: true })).toBeVisible()
+    expect(errors).toEqual([])
+  })
+
   test('phone width: the list scrolls inside its card, not the page', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto('/agency/payments')
-    await expect(page.getByRole('columnheader', { name: 'USD rate' })).toBeAttached()
+    await page.waitForLoadState('networkidle')
+    await page.getByRole('button', { name: 'All', exact: true }).click()
+    await expect(page.getByRole('row').filter({ hasText: approvedNumber })).toBeVisible()
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
     expect(overflow).toBeLessThanOrEqual(0)
     await page.screenshot({ path: 'test-results/payments-usd-phone.png' })
