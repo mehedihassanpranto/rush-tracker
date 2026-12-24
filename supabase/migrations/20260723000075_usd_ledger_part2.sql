@@ -10,7 +10,8 @@
 --      dollar counterpart of all_client_dues().
 --   3. payment_requests get the dollars asked for (+ the rate the taka was
 --      shown at); old rows keep only their taka.
---   4. The usd_cutover_* functions are dropped: history was converted once,
+--   4. submit_payment's overpayment guard reads the dollar due.
+--   5. The usd_cutover_* functions are dropped: history was converted once,
 --      and they must never run again.
 --
 -- Backward compatible: old app code keeps calling client_financials() /
@@ -86,6 +87,89 @@ as $$
   where c.organization_id = p_organization_id
   group by c.id, c.client_code, c.name, c.status, c.usd_rate
   order by c.client_code;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- submit_payment: the overpayment guard reads the DOLLAR due. A client pays
+-- in taka, so the most it can submit is dollars owed × its rate, less taka
+-- already awaiting approval (a guard only — the due itself is never taka).
+-- Without a usable rate there's no taka cap, only "something must be owed".
+-- Same signature, so grants are kept.
+create or replace function public.submit_payment(
+  p_client_id             uuid,
+  p_amount_bdt            numeric,
+  p_payment_method        text,
+  p_transaction_reference text,
+  p_payment_request_id    uuid,
+  p_actor                 uuid,
+  p_organization_id       uuid
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_org        uuid;
+  v_rate       numeric;
+  v_due_usd    numeric(18, 2);
+  v_pending    numeric(18, 2);
+  v_cap_bdt    numeric(18, 2);
+  v_payment_id uuid;
+begin
+  if p_amount_bdt is null or p_amount_bdt <= 0 then
+    raise exception 'Amount must be greater than zero';
+  end if;
+
+  -- Lock the client row so concurrent submissions for one client queue up
+  -- and can't both pass the guard on the same snapshot.
+  select organization_id, usd_rate into v_org, v_rate
+    from public.clients where id = p_client_id for update;
+  if not found then raise exception 'Client not found'; end if;
+  if v_org <> p_organization_id then raise exception 'Client not found'; end if;
+
+  select coalesce(sum(debit_usd), 0) - coalesce(sum(credit_usd), 0)
+    into v_due_usd
+    from public.ledger_entries
+    where client_id = p_client_id;
+  if v_due_usd <= 0 then
+    raise exception 'OVERPAYMENT: you have no outstanding due to pay right now';
+  end if;
+
+  if v_rate is not null and v_rate > 0 then
+    select coalesce(sum(amount_bdt), 0)
+      into v_pending
+      from public.payments
+      where client_id = p_client_id and status = 'PENDING';
+    v_cap_bdt := round(v_due_usd * v_rate, 2) - v_pending;
+    if v_cap_bdt <= 0 then
+      raise exception 'OVERPAYMENT: payments awaiting approval already cover what you owe';
+    end if;
+    if p_amount_bdt > v_cap_bdt then
+      raise exception 'OVERPAYMENT: the most you can pay now is ৳% ($% at ৳% per $1, less payments awaiting approval)',
+        v_cap_bdt, v_due_usd, rtrim(rtrim((v_rate::numeric(12, 4))::text, '0'), '.');
+    end if;
+  end if;
+
+  if p_payment_request_id is not null then
+    if not exists (
+      select 1 from public.payment_requests
+      where id = p_payment_request_id and client_id = p_client_id
+    ) then
+      raise exception 'Payment request not found';
+    end if;
+  end if;
+
+  insert into public.payments
+    (client_id, payment_request_id, amount_bdt, payment_method,
+     transaction_reference, submitted_by, status, organization_id)
+  values
+    (p_client_id, p_payment_request_id, p_amount_bdt, p_payment_method,
+     p_transaction_reference, p_actor, 'PENDING', v_org)
+  returning id into v_payment_id;
+
+  return v_payment_id;
+end;
 $$;
 
 -- ---------------------------------------------------------------------------

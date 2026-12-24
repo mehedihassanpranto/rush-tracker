@@ -265,6 +265,25 @@ describe.skipIf(!creds)('client dollar ledger — database rules', () => {
       }
     })
 
+    it('a client can submit at most its dollar due × its rate, less taka awaiting approval', async () => {
+      const owed = (await due(client)).usd
+      const cap = Math.round(owed * 130 * 100) / 100
+      const submit = (bdt: number) =>
+        admin.rpc('submit_payment', {
+          p_client_id: client, p_amount_bdt: bdt, p_payment_method: 'Test', p_transaction_reference: null,
+          p_payment_request_id: null, p_actor: null, p_organization_id: org,
+        })
+      const over = await submit(cap + 0.01)
+      expect(over.error?.message).toMatch(new RegExp(`^OVERPAYMENT: the most you can pay now is ৳${cap.toFixed(2)} \\(\\$${owed.toFixed(2)} at ৳130 per \\$1`))
+      const exact = await submit(cap)
+      expect(exact.error).toBeNull()
+      const again = await submit(1)
+      expect(again.error?.message).toMatch(/^OVERPAYMENT: payments awaiting approval already cover what you owe/)
+      // A pending payment changes nothing in dollars until it's approved.
+      expect((await due(client)).usd).toBe(owed)
+      await admin.from('payments').delete().eq('id', exact.data as string)
+    })
+
     it('the one-time history conversion is gone', async () => {
       for (const fn of ['usd_cutover_preview', 'usd_cutover_apply']) {
         const { error } = await admin.rpc(fn, fn === 'usd_cutover_apply' ? { p_expected: {} } : {})
