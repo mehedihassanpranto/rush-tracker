@@ -16,6 +16,7 @@ import {
 import { agencyNetReceivableFn } from '@/server/finance/net-due.fns'
 import { receivableView } from '@/lib/money/net-due'
 import { dec, formatBdt, formatUsd } from '@/lib/money/money'
+import { formatRate } from '@/lib/money/currency'
 import { downloadCsv } from '@/lib/csv/csv'
 import type { CsvColumn } from '@/lib/csv/csv'
 import { PageHeader } from '@/components/shared/page-header'
@@ -536,6 +537,18 @@ function PaymentCollectionReport({ filters }: { filters: DateFilters }) {
           align: 'right',
           cell: (r) => <span className="font-medium">{formatBdt(r.amount_bdt)}</span>,
           csv: (r) => r.amount_bdt,
+        },
+        {
+          header: 'USD rate',
+          align: 'right',
+          cell: (r) => (r.usd_rate != null ? formatRate(r.usd_rate) : '—'),
+          csv: (r) => r.usd_rate,
+        },
+        {
+          header: 'USD',
+          align: 'right',
+          cell: (r) => <span className="font-medium">{r.amount_usd != null ? formatUsd(r.amount_usd) : '—'}</span>,
+          csv: (r) => r.amount_usd,
         },
         { header: 'Send to', cell: (r) => r.payment_method ?? '—', csv: (r) => r.payment_method },
         {

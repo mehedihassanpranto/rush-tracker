@@ -11,7 +11,8 @@ import {
   getPaymentProofUrlFn,
   rejectPaymentFn,
 } from '@/server/payments/payment.fns'
-import { formatBdt } from '@/lib/money/money'
+import { formatBdt, formatUsd } from '@/lib/money/money'
+import { formatRate } from '@/lib/money/currency'
 import { hasPermission } from '@/lib/auth/types'
 import { PERMISSIONS } from '@/lib/permissions/permissions'
 import { ProofViewerDialog } from '@/components/shared/proof-viewer'
@@ -159,6 +160,19 @@ function PaymentDetailPage() {
               }
             />
             <Row label="Amount" value={formatBdt(payment.amount_bdt)} />
+            {payment.amount_usd != null && payment.usd_rate != null ? (
+              <>
+                <Row label="USD rate" value={<span className="num">{formatRate(payment.usd_rate)}</span>} />
+                <Row label="USD credited" value={<span className="num">{formatUsd(payment.amount_usd)}</span>} />
+              </>
+            ) : (
+              payment.status === 'PENDING' && (
+                <Row
+                  label="USD"
+                  value={<span className="font-normal text-muted-foreground">Converted when approved</span>}
+                />
+              )
+            )}
             <Row label="Send to" value={payment.payment_method ?? '—'} />
             <Row
               label="Reference"

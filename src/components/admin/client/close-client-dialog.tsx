@@ -7,7 +7,8 @@ import { toast } from 'sonner'
 import { closeClientFn, closeClientPreviewFn } from '@/server/clients/client-close.fns'
 import { PAYMENT_METHODS } from '@/schemas/payment'
 import { dec, formatBdt, formatUsd } from '@/lib/money/money'
-import { closeClientSummary, usdToBdt } from '@/lib/money/close-client'
+import { closeClientSummary } from '@/lib/money/close-client'
+import { formatBdtOf } from '@/lib/money/currency'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -264,7 +265,7 @@ export function CloseClientDialog({
                     {formatUsd(owesClient ? summary.paybackUsd : summary.owedByClientUsd)}
                     {clientRate && (owesClient || dec(summary.owedByClientUsd).gt(0)) && (
                       <span className="block text-xs font-normal text-muted-foreground">
-                        ≈ {formatBdt(usdToBdt(owesClient ? summary.paybackUsd : summary.owedByClientUsd, clientRate))} at ৳
+                        = {formatBdtOf(owesClient ? summary.paybackUsd : summary.owedByClientUsd, clientRate)} at ৳
                         {clientRate}
                       </span>
                     )}

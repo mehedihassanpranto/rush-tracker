@@ -36,12 +36,17 @@ const bdtFormatter = new Intl.NumberFormat('en-US', {
   maximumFractionDigits: 2,
 })
 
+/** Rounded to cents in decimal first, so a float can't round 1.005 down. */
+function cents(value: MoneyInput): number {
+  return dec(value).toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toNumber()
+}
+
 export function formatUsd(value: MoneyInput): string {
-  return `$${usdFormatter.format(dec(value).toNumber())}`
+  return `$${usdFormatter.format(cents(value))}`
 }
 
 export function formatBdt(value: MoneyInput): string {
-  return `৳${bdtFormatter.format(dec(value).toNumber())}`
+  return `৳${bdtFormatter.format(cents(value))}`
 }
 
 /** Format an amount in an arbitrary ISO currency (e.g. a Meta ad account's

@@ -114,6 +114,9 @@ export interface PaymentCollectionRow {
   payment_number: string
   client_name: string | null
   amount_bdt: string
+  /** Rate and dollars credited, set at approval (000072). */
+  usd_rate: string | null
+  amount_usd: string | null
   payment_method: string | null
   transaction_reference: string | null
   reviewed_at: string | null
@@ -129,7 +132,7 @@ export const paymentCollectionReportFn = createServerFn({ method: 'GET' })
     let query = admin
       .from('payments')
       .select(
-        'id, payment_number, amount_bdt, payment_method, transaction_reference, reviewed_at, client:clients(name)',
+        'id, payment_number, amount_bdt, usd_rate, amount_usd, payment_method, transaction_reference, reviewed_at, client:clients(name)',
       )
       .eq('status', 'APPROVED')
       .eq('organization_id', actor.organizationId)
@@ -144,7 +147,9 @@ export const paymentCollectionReportFn = createServerFn({ method: 'GET' })
       id: r.id as string,
       payment_number: r.payment_number as string,
       client_name: (r.client as { name: string } | null)?.name ?? null,
-      amount_bdt: r.amount_bdt as string,
+      amount_bdt: String(r.amount_bdt),
+      usd_rate: r.usd_rate == null ? null : String(r.usd_rate),
+      amount_usd: r.amount_usd == null ? null : String(r.amount_usd),
       payment_method: (r.payment_method as string | null) ?? null,
       transaction_reference:
         (r.transaction_reference as string | null) ?? null,

@@ -48,8 +48,3 @@ export function closeClientSummary(input: {
     owedByClientUsd: balance.gt(0) ? balance.toFixed(2) : '0.00',
   }
 }
-
-/** Taka for a dollar amount at a rate, to the paisa (what a payback hands over). */
-export function usdToBdt(usd: string, rate: string): string {
-  return dec(usd).times(dec(rate)).toDecimalPlaces(2).toFixed(2)
-}

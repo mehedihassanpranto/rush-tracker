@@ -362,7 +362,13 @@ export interface Payment {
   payment_number: string
   client_id: string
   payment_request_id: string | null
+  /** Taka received — a recorded fact. */
   amount_bdt: string
+  /** Taka per dollar this payment was converted at, when approved (000072).
+   * null while pending. */
+  usd_rate: string | null
+  /** Dollars credited to the client for it — authoritative. null while pending. */
+  amount_usd: string | null
   payment_method: string | null
   transaction_reference: string | null
   status: PaymentStatus

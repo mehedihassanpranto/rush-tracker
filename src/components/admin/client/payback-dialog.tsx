@@ -7,7 +7,7 @@ import { toast } from 'sonner'
 import { clientDollarBalanceFn, recordPaybackFn } from '@/server/clients/client-close.fns'
 import { PAYMENT_METHODS } from '@/schemas/payment'
 import { dec, formatBdt, formatUsd } from '@/lib/money/money'
-import { usdToBdt } from '@/lib/money/close-client'
+import { formatBdtOf, usdToBdt } from '@/lib/money/currency'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -78,7 +78,7 @@ export function PaybackFields({
   onReference: (v: string) => void
 }) {
   const amountOk = isPositive(amount) && dec(amount).lte(dec(maxUsd))
-  const taka = isPositive(amount) && isPositive(rate) ? usdToBdt(amount, rate) : null
+  const taka = isPositive(amount) ? usdToBdt(amount, rate) : null
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-4">
@@ -245,7 +245,7 @@ export function PaybackDialog({
               {dec(balance.client.usdRate).gt(0) && (
                 <span className="text-muted-foreground">
                   {' '}
-                  ≈ {formatBdt(usdToBdt(credit, balance.client.usdRate))} at ৳
+                  = {formatBdtOf(credit, balance.client.usdRate)} at ৳
                   {Number(balance.client.usdRate)}
                 </span>
               )}
