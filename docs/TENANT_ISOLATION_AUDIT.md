@@ -145,9 +145,15 @@ The 14 audit rows about other agencies are the ones xRush Agency's Audit
 Log showed. Kept where they are: xRush's own rows (e.g. the other 5 grants
 and 19 revocations, 236 limit-request approvals of xRush's requests, and 240
 account updates made while xRush held the account), and the support-view rows written to the viewed
-agency on purpose. Applying: `select * from tenant_repair_apply(false,
-'<actor>')` — owner's approval first; every change lands in
-`tenant_repair_log` with its old value.
+agency on purpose. **Applied on production 2026-12-26** with the owner's go (`tenant_repair_apply(false,
+<platform owner>)`): the same 46 rows, each in `tenant_repair_log` with its old
+value; 0 candidates left; totals and dues unchanged.
+
+Still in xRush Agency's log: 3 rows from 2026-09-14 (Arrow's creation, with
+its admin's email; a since-deleted org's status change and deletion), written
+by xRush's own Super Admin while that login ran the vendor side — before the
+platform account existed. The repair's rules cover only the platform account,
+so they were not in the approved list.
 
 Not repaired (left as is): `META_SYNC` digests and `META_SPEND_CAP_SYNC_FAILED`
 alerts that went to xRush Agency's admins about pool accounts nobody held —

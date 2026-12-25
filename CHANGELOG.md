@@ -35,7 +35,14 @@ production; the real leak was platform actions filed under org zero.
 - **Migration 000079 (repair, dry run only):** `tenant_repair_audit_candidates()`,
   `tenant_repair_apply(p_dry_run default true, p_actor)`, `tenant_repair_log`.
   Production dry run: 46 rows (Arrow 12 audit + 9 notifications, xRush
-  Digital 2, no agency 23). **Not applied** — owner's approval first.
+  Digital 2, no agency 23).
+- **Production (owner's go, 2026-12-26):** 000078 + 000079 applied; before/
+  after snapshot identical (501 ledger rows, ৳52,091.22 / $392.56, all 9
+  clients' dues, every count); 0 client-row or membership agency mismatches
+  beforehand. Repair applied: the same 46 rows, all in `tenant_repair_log`;
+  0 candidates left; totals and dues unchanged. Left as is: 3 rows from
+  2026-09-14 written by xRush's own Super Admin acting as the vendor (before
+  the platform account existed) — outside the repair's rules.
 
 **Telegram — the "outage" was quiet, not broken; made sturdier anyway.**
 Both bots and webhooks were healthy; there were simply no business events
