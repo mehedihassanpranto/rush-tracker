@@ -116,12 +116,39 @@ against the account holder, and attachments: **0**. Exceptions:
   (3) platform events go to the platform bot, not the xRush group.
   Secondary: no retry, no health check or alert outside Telegram.
 
-## Fixes (Phase 3)
+## Fixes (Phase 3, 2026-12-26)
 
-See the 2026-12-25 CHANGELOG entry: client writes take the client's agency;
-mismatched memberships are dropped at sign-in; a DB trigger refuses a row
-whose agency differs from its client's; platform audit rows go to the agency
-they concern (or NULL for platform-level ones); `user_permissions` policy
-scoped; a dry-run repair function with a log table; Telegram structured
-results, 400 deactivation, retries, a daily health check with self-healing
-webhook registration and an in-app alert.
+See the 2026-12-26 CHANGELOG entry. In short: client writes take the
+client's agency; mismatched memberships are dropped at sign-in; migration
+000078 refuses a row whose agency differs from its client's (13 tables), a
+membership into another agency's client, and a profile moved away from its
+clients' agency, and drops the org-zero defaults; platform audit rows and
+notifications go to the agency they concern (or to none); `user_permissions`
+policy scoped; Telegram structured results, 400 deactivation, retries, a
+daily health check with self-healing webhook registration and an in-app
+alert.
+
+### Repair dry run (production, read-only, 2026-12-26)
+
+`tenant_repair_audit_candidates()` (000079), run as a plain read-only
+SELECT before the migration was applied there. 46 rows; nothing changed.
+
+| Table | Rows | Goes to |
+|---|---|---|
+| audit_logs | 8 `PLATFORM_ACCOUNT_GRANTED`, 2 `PLATFORM_ACCOUNT_REVOKED`, 2 `ORGANIZATION_ADMIN_CREATED` | Arrow Solutions |
+| audit_logs | 1 `ORGANIZATION_CREATED`, 1 `ORGANIZATION_UPDATED` | xRush Digital |
+| audit_logs | 6 `AD_ACCOUNT_RENAMED`, 2 `AD_ACCOUNT_UPDATED`, 1 `AD_ACCOUNT_CREATED` (ungranted pool accounts), 3 `TELEGRAM_WEBHOOK_REGISTERED`, 1 `MFA_ENABLED` and 1 `TELEGRAM_CONNECTED` (the platform account's own) | no agency |
+| notifications | 5 `LIMIT_REQUEST_SENT_TO_PLATFORM`, 3 `CREDIT_TRANSFER_SENT_TO_PLATFORM`, 1 `AD_ACCOUNT_REQUESTED` | Arrow Solutions |
+| notifications | 9 `SYSTEM_ERRORS` | no agency |
+
+The 14 audit rows about other agencies are the ones xRush Agency's Audit
+Log showed. Kept where they are: xRush's own rows (e.g. the other 5 grants
+and 19 revocations, 236 limit-request approvals of xRush's requests, and 240
+account updates made while xRush held the account), and the support-view rows written to the viewed
+agency on purpose. Applying: `select * from tenant_repair_apply(false,
+'<actor>')` — owner's approval first; every change lands in
+`tenant_repair_log` with its old value.
+
+Not repaired (left as is): `META_SYNC` digests and `META_SPEND_CAP_SYNC_FAILED`
+alerts that went to xRush Agency's admins about pool accounts nobody held —
+they are those users' own bell items, and the code no longer sends them.

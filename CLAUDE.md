@@ -101,6 +101,11 @@ short; detail belongs in the changelog.
 - **NULL trap**: never guard with `organization_id <> p_org` — NULL makes the
   guard silently pass (a real IDOR, fixed in 000036). Use
   `org_can_use_ad_account()` / `EXISTS`.
+- **Whose agency** (000078): a client-portal write uses
+  `membership.organizationId` (the client's agency), never `user.organizationId`.
+  A platform action's audit row / `notifyPlatformAdmins()` row names the agency
+  it concerns or `null` — never the platform admin's profile org (org zero =
+  xRush's books). The DB refuses a client row tagged with another agency.
 - Pool accounts survive an agency's offboarding and "Clear all data". Platform
   support view (`/platform/organizations/$id/data`) is read-only and writes its
   audit row into the VIEWED agency's org, on purpose.

@@ -6,6 +6,59 @@ changes — see the "Changelog convention" note in `CLAUDE.md`.
 
 ---
 
+## 2026-12-26
+
+**Tenant isolation — a row can no longer be saved under the wrong agency**
+(owner's report: an xRush Digital client's limit request showed in xRush
+Agency's portal; `docs/TENANT_ISOLATION_AUDIT.md`). No incident rows exist on
+production; the real leak was platform actions filed under org zero.
+- **Client-portal writes** (limit requests, payments, team, Telegram link,
+  dashboard refresh) take the **client's** agency (`membership.organizationId`),
+  not the login's profile org. The session drops a membership outside the
+  login's agency. `provisionClientLogin` checks the client is the agency's,
+  checks the profile move it used to ignore, and undoes the new login on
+  failure.
+- **Migration 000078:** triggers refuse a client-scoped row tagged with
+  another agency than its client's (13 tables; fill it in when omitted), a
+  membership into another agency's client, and a profile moved away from its
+  clients' agency; org-zero defaults dropped from 16 business tables;
+  `audit_logs` / `notifications.organization_id` nullable;
+  `user_permissions` RLS scoped to the agency; Telegram retry columns.
+- **Platform rows leave org zero:** platform audit rows go to the agency
+  concerned (grant → the grantee, revoke → the agency that lost it, org admin
+  changes → that org, a pool account → its holder) or to **no agency**
+  (settings, plans, pool import, webhook, the platform account's own 2FA /
+  email / Telegram link). `notifyPlatformAdmins` files rows under the
+  event's agency or none. An ungranted pool account's spend-cap failure and
+  the pool Meta digest go to the platform; each holding agency gets a digest
+  of its own accounts only.
+- **Migration 000079 (repair, dry run only):** `tenant_repair_audit_candidates()`,
+  `tenant_repair_apply(p_dry_run default true, p_actor)`, `tenant_repair_log`.
+  Production dry run: 46 rows (Arrow 12 audit + 9 notifications, xRush
+  Digital 2, no agency 23). **Not applied** — owner's approval first.
+
+**Telegram — the "outage" was quiet, not broken; made sturdier anyway.**
+Both bots and webhooks were healthy; there were simply no business events
+since 12-18 and only two chats were ever linked.
+- `notifyTelegram` returns structured per-chat results; a 400 "chat not
+  found" / kicked / deactivated now switches the link off like a 403 did.
+- Failed sends for a passing reason (429, 5xx, network) keep their text and
+  are retried by the hourly `meta-due` cron (≤ 3 tries in 24 h, still-linked
+  chats only).
+- **Daily health check** (nightly `meta-sync`, and "Check now" on Platform →
+  System health): token, webhook address, delivery errors, pending queue;
+  re-registers a drifted webhook from the production origin only; alerts the
+  platform owner in-app once per change of state. New "Telegram bots" card.
+
+**Tests:** tenant-integrity, tenant-repair, platform-notify,
+telegram-delivery (live, staging); rls-isolation now also proves no
+signed-in user can write any agency table; telegram health + delivery
+classification, actor-org, memberships, tenant-input (unit); System health
+e2e. On the old code/schema they fail (except two guards that already
+held: tenant-input, and the RLS read checks); on the fix all pass.
+
+---
+
 ## 2026-12-25
 
 **Consumption billing — a client owes what its ad accounts spent**
