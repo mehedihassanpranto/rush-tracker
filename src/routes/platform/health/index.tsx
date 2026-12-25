@@ -4,7 +4,7 @@ import { useServerFn } from '@tanstack/react-start'
 import { Loader2, RefreshCw } from 'lucide-react'
 import { toast } from 'sonner'
 
-import { checkTokensNowFn, getSystemHealthFn } from '@/server/platform/health.fns'
+import { checkTelegramNowFn, checkTokensNowFn, getSystemHealthFn } from '@/server/platform/health.fns'
 import type { CronHealth } from '@/server/platform/health.fns'
 import type { TokenState } from '@/lib/monitoring/health'
 import { PageHeader } from '@/components/shared/page-header'
@@ -24,7 +24,8 @@ import { cn } from '@/lib/utils'
 
 /**
  * Platform → System health: is the daily job running, are the Meta tokens
- * alive, and what has the server been throwing. Guarded by the /platform
+ * alive, can both Telegram bots deliver, and what has the server been
+ * throwing. Guarded by the /platform
  * layout; the real boundary is requirePlatformAdmin() on the fns.
  */
 export const Route = createFileRoute('/platform/health/')({
@@ -75,6 +76,7 @@ function HealthPage() {
   const queryClient = useQueryClient()
   const getHealth = useServerFn(getSystemHealthFn)
   const checkTokens = useServerFn(checkTokensNowFn)
+  const checkTelegram = useServerFn(checkTelegramNowFn)
   const { data, isLoading, error } = useQuery({
     queryKey: ['system-health'],
     queryFn: () => getHealth(),
@@ -87,12 +89,22 @@ function HealthPage() {
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : 'Check failed'),
   })
+  const checkBots = useMutation({
+    mutationFn: () => checkTelegram(),
+    onSuccess: (r) => {
+      const healed = r.reregistered > 0 ? ` — webhook registered again for ${r.reregistered}` : ''
+      if (r.healthy === r.checked) toast.success(`Both Telegram bots are working${healed}`)
+      else toast.error(`${r.checked - r.healthy} of ${r.checked} Telegram bots need attention${healed}`)
+      void queryClient.invalidateQueries({ queryKey: ['system-health'] })
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : 'Check failed'),
+  })
 
   return (
     <div>
       <PageHeader
         title="System health"
-        description="The background jobs, Meta token status, and recent server errors. Problems are also sent to platform admins in-app and on Telegram."
+        description="The background jobs, Meta token and Telegram status, and recent server errors. Problems are also sent to platform admins in-app (and, except Telegram's own, on Telegram)."
       />
       {isLoading && <Skeleton className="h-64 w-full" />}
       {error && (
@@ -161,6 +173,62 @@ function HealthPage() {
                             ? 'Never'
                             : '—'}
                       </TableCell>
+                      <TableCell className="pr-6 text-muted-foreground">{ago(t.checked_at)}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
+
+          <Card className="p-0">
+            <CardHeader className="px-6 pt-6">
+              <CardTitle className="text-base">Telegram bots</CardTitle>
+              <CardAction>
+                <Button variant="outline" size="sm" disabled={checkBots.isPending} onClick={() => checkBots.mutate()}>
+                  {checkBots.isPending ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
+                  Check now
+                </Button>
+              </CardAction>
+            </CardHeader>
+            <CardContent className="px-0 pb-0">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="pl-6">Bot</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead>Waiting updates</TableHead>
+                    <TableHead className="pr-6">Last checked</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {data.telegram.length === 0 && (
+                    <TableRow>
+                      <TableCell colSpan={4} className="py-6 text-center text-sm text-muted-foreground">
+                        Not checked yet — press Check now, or wait for the next daily run.
+                      </TableCell>
+                    </TableRow>
+                  )}
+                  {data.telegram.map((t) => (
+                    <TableRow key={t.kind}>
+                      <TableCell className="pl-6 font-medium">
+                        {t.kind === 'platform' ? 'Platform bot' : 'Agency & client bot'}
+                      </TableCell>
+                      <TableCell>
+                        <Pill tone={t.healthy ? GOOD : t.configured ? BAD : MUTED}>
+                          {t.healthy ? 'Working' : t.configured ? 'Not delivering' : 'Not set up'}
+                        </Pill>
+                        {t.reregistered && (
+                          <div className="mt-1 text-xs text-muted-foreground">Webhook registered again automatically</div>
+                        )}
+                        {!t.healthy &&
+                          t.problems.map((p) => (
+                            <div key={p} className="mt-1 max-w-md text-xs text-muted-foreground">
+                              {p}
+                            </div>
+                          ))}
+                      </TableCell>
+                      <TableCell className="num text-muted-foreground">{t.pending_update_count ?? '—'}</TableCell>
                       <TableCell className="pr-6 text-muted-foreground">{ago(t.checked_at)}</TableCell>
                     </TableRow>
                   ))}

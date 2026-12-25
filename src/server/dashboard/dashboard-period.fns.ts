@@ -148,15 +148,15 @@ export const refreshAgencySpendFn = createServerFn({ method: 'POST' }).handler(
 export const clientPeriodTotalsFn = createServerFn({ method: 'GET' })
   .validator(periodSchema)
   .handler(async ({ data }): Promise<PeriodTotals> => {
-    const { user, membership } = await requireClientMembership()
-    const totals = await clientPeriodTotals(membership.clientId, user.organizationId, data.period)
+    const { membership } = await requireClientMembership()
+    const totals = await clientPeriodTotals(membership.clientId, membership.organizationId, data.period)
     return clientCan(membership, CLIENT_PERMISSIONS.BILLING_VIEW) ? totals : withoutBilling(totals)
   })
 
 export const refreshClientSpendFn = createServerFn({ method: 'POST' }).handler(
   async (): Promise<{ refreshed: number; failed: number }> => {
-    const { user, membership } = await requireClientMembership()
-    return refreshClientSpend(membership.clientId, user.organizationId)
+    const { membership } = await requireClientMembership()
+    return refreshClientSpend(membership.clientId, membership.organizationId)
   },
 )
 

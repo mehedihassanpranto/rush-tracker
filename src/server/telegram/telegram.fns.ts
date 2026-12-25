@@ -44,7 +44,8 @@ const scopeSchema = z.object({ scope: z.enum(['platform', 'agency', 'client']) }
 
 interface ResolvedScope {
   actorId: string
-  auditOrganizationId: string
+  /** null for the platform's own chat — a vendor action isn't any agency's. */
+  auditOrganizationId: string | null
   columns: RecipientColumns
 }
 
@@ -53,7 +54,7 @@ async function resolveScope(scope: TelegramScope): Promise<ResolvedScope> {
     const user = await requirePlatformAdmin()
     return {
       actorId: user.id,
-      auditOrganizationId: user.organizationId,
+      auditOrganizationId: null,
       columns: {
         recipient_type: 'platform_admin',
         recipient_id: user.id,
@@ -77,15 +78,17 @@ async function resolveScope(scope: TelegramScope): Promise<ResolvedScope> {
       },
     }
   }
+  // The client's agency, not the login's profile: the row must belong to
+  // the agency that owns the client (000078 enforces it too).
   const { user, membership } = await requireClientMembership()
   return {
     actorId: user.id,
-    auditOrganizationId: user.organizationId,
+    auditOrganizationId: membership.organizationId,
     columns: {
       recipient_type: 'client',
       recipient_id: membership.clientId,
       platform_user_id: null,
-      organization_id: user.organizationId,
+      organization_id: membership.organizationId,
       client_id: membership.clientId,
     },
   }
@@ -517,7 +520,7 @@ export const registerTelegramWebhookFn = createServerFn({ method: 'POST' })
 
     await writeAudit({
       actorUserId: actor.id,
-      organizationId: actor.organizationId,
+      organizationId: null, // platform-level row (000078)
       action: 'TELEGRAM_WEBHOOK_REGISTERED',
       entityType: 'PLATFORM_SETTINGS',
       newValues: { url, kind },

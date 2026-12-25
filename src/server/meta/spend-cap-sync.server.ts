@@ -1,9 +1,8 @@
 import { getSupabaseAdminClient } from '@/lib/supabase/admin.server'
 import { writeAudit } from '@/server/audit/audit.service'
-import { notifyAdmins } from '@/server/notifications/notification.service'
+import { notifyAdmins, notifyPlatformAdmins } from '@/server/notifications/notification.service'
 import { decideSpendCapSync } from '@/lib/meta/spend-cap-sync-decision'
 import { metaCredentialScopeFor } from '@/lib/meta/credential-scope'
-import { DEPLOYMENT_ORGANIZATION_ID } from '@/lib/organizations/deployment-org'
 import { operatingOrganizationId } from '@/server/ad-accounts/scope.server'
 import { fetchMetaAdAccount, updateMetaAdAccountSpendCap } from './meta.server'
 import type { AdAccount } from '@/types/domain'
@@ -176,7 +175,7 @@ export async function syncAndPersistAdAccountSpendCap(
             meta_spend_cap: account.current_limit_usd,
           },
           metadata: { source: opts.source },
-          organizationId: operatingOrg ?? DEPLOYMENT_ORGANIZATION_ID,
+          organizationId: operatingOrg ?? null,
         })
       }
       return outcome.status
@@ -202,14 +201,18 @@ export async function syncAndPersistAdAccountSpendCap(
       })
       .eq('id', adAccountId)
     console.error('[meta-spend-cap-sync] failed', adAccountId, outcome.error)
-    await notifyAdmins({
+    const alert = {
       type: 'META_SPEND_CAP_SYNC_FAILED',
       title: `Meta spend cap out of sync: ${account.name}`,
       message: `${account.account_code}: ${outcome.error ?? 'Meta sync failed'}`,
       entityType: 'AD_ACCOUNT',
       entityId: adAccountId,
-      organizationId: operatingOrg ?? DEPLOYMENT_ORGANIZATION_ID,
-    })
+    }
+    // The agency operating the account; an ungranted pool account is the
+    // platform's own — it used to fall back to org zero and alert xRush
+    // Agency's admins about an account they don't hold.
+    if (operatingOrg) await notifyAdmins({ ...alert, organizationId: operatingOrg })
+    else await notifyPlatformAdmins(alert)
     return 'failed'
   } catch (err) {
     console.error('[meta-spend-cap-sync] unexpected failure', adAccountId, err)

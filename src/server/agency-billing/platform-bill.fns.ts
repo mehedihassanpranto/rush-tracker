@@ -250,6 +250,7 @@ export const submitPlatformPaymentFn = createServerFn({ method: 'POST' })
     await notifyPlatformAdmins({
       type: 'AGENCY_PAYMENT_SUBMITTED',
       title: 'Agency payment to review',
+      organizationId: user.organizationId,
       message: text,
       entityType: 'AGENCY_PAYMENT_SUBMISSION',
       entityId: sub.id,

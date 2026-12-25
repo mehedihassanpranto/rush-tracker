@@ -6,6 +6,7 @@ import type { SessionMembership, SessionUser } from './types'
 function membership(over: Partial<SessionMembership> = {}): SessionMembership {
   return {
     membershipId: 'm1',
+    organizationId: 'org-a',
     clientId: 'c1',
     clientCode: 'CL-0001',
     clientName: 'Acme',

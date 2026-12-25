@@ -90,17 +90,19 @@ async function reply(chatId: number | string, text: string, kind: TelegramBotKin
  * is no longer allowed to link (e.g. platform flag cleared since). */
 async function recipientLabel(
   row: RecipientColumns,
-): Promise<{ label: string; auditOrganizationId: string } | null> {
+): Promise<{ label: string; auditOrganizationId: string | null } | null> {
   const admin = getSupabaseAdminClient()
   if (row.recipient_type === 'platform_admin') {
     const { data } = await admin
       .from('user_profiles')
-      .select('organization_id, is_platform_admin, status')
+      .select('is_platform_admin, status')
       .eq('user_id', row.recipient_id)
       .maybeSingle()
-    const p = data as { organization_id: string; is_platform_admin: boolean; status: string } | null
+    const p = data as { is_platform_admin: boolean; status: string } | null
     if (!p || !p.is_platform_admin || p.status !== 'ACTIVE') return null
-    return { label: 'Rush Tracker platform', auditOrganizationId: p.organization_id }
+    // The platform's chat is no agency's: its profile org is org zero only
+    // because the column is NOT NULL (000078).
+    return { label: 'Rush Tracker platform', auditOrganizationId: null }
   }
   if (row.recipient_type === 'agency') {
     const { data } = await admin

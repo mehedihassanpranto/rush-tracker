@@ -169,6 +169,7 @@ export const createCreditTransferFn = createServerFn({ method: 'POST' })
       await notifyPlatformAdmins({
         type: 'CREDIT_TRANSFER_SENT_TO_PLATFORM',
         title: 'Credit transfer awaiting platform approval',
+        organizationId: t.organization_id,
         message: text,
         entityType: 'CREDIT_TRANSFER',
         entityId: t.id,

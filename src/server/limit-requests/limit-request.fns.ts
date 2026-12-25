@@ -223,7 +223,7 @@ export const createLimitRequestFn = createServerFn({ method: 'POST' })
         total_cost_bdt: totalCost,
         amount_paid_bdt: amountPaid,
         due_balance_bdt: dueBalance,
-        organization_id: user.organizationId,
+        organization_id: membership.organizationId,
       })
       .select('*')
       .single()
@@ -255,7 +255,7 @@ export const createLimitRequestFn = createServerFn({ method: 'POST' })
           mime_type: data.mime_type,
           file_size: stored.file_size,
           uploaded_by: user.id,
-          organization_id: user.organizationId,
+          organization_id: membership.organizationId,
         })
         if (attErr) throw new Error(attErr.message)
       } catch (err) {
@@ -266,7 +266,7 @@ export const createLimitRequestFn = createServerFn({ method: 'POST' })
 
     await writeAudit({
       actorUserId: user.id,
-      organizationId: user.organizationId,
+      organizationId: membership.organizationId,
       action: 'LIMIT_REQUEST_CREATED',
       entityType: 'LIMIT_REQUEST',
       entityId: created.id,
@@ -285,14 +285,14 @@ export const createLimitRequestFn = createServerFn({ method: 'POST' })
       )} requested`,
       entityType: 'LIMIT_REQUEST',
       entityId: created.id,
-      organizationId: user.organizationId,
+      organizationId: membership.organizationId,
     })
 
     // To THIS agency only. The old single-chat send here delivered every
     // agency's requests into xRush's own chat.
     await notifyTelegram({
       eventType: 'limit_request.created',
-      recipient: { type: 'agency', organizationId: user.organizationId },
+      recipient: { type: 'agency', organizationId: membership.organizationId },
       text: `🔔 New limit request ${created.request_number}: ${clientName} requested ${formatUsd(data.requested_amount_usd)} on ${acc.account_code} "${acc.name}".`,
       payload: { limit_request_id: created.id, request_number: created.request_number },
     })
@@ -414,7 +414,7 @@ export const cancelMyLimitRequestFn = createServerFn({ method: 'POST' })
 
     await writeAudit({
       actorUserId: user.id,
-      organizationId: user.organizationId,
+      organizationId: membership.organizationId,
       action: 'LIMIT_REQUEST_CANCELLED',
       entityType: 'LIMIT_REQUEST',
       entityId: data.id,
@@ -736,6 +736,7 @@ export const sendLimitRequestToPlatformFn = createServerFn({ method: 'POST' })
     await notifyPlatformAdmins({
       type: 'LIMIT_REQUEST_SENT_TO_PLATFORM',
       title: 'Limit request awaiting platform approval',
+      organizationId: actor.organizationId,
       message: `${agencyName} sent ${r.request_number} (${formatUsd(r.requested_amount_usd)}) for platform review.`,
       entityType: 'LIMIT_REQUEST',
       entityId: data.id,

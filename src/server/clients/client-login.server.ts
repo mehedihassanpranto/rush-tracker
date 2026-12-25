@@ -44,6 +44,18 @@ export async function provisionClientLogin(
 ): Promise<ProvisionClientLoginResult> {
   const admin = getSupabaseAdminClient()
 
+  // The client must belong to the agency the login is being made for — the
+  // DB refuses a mismatched membership too (000078), but say it plainly.
+  const { data: client, error: clientErr } = await admin
+    .from('clients')
+    .select('organization_id')
+    .eq('id', input.client_id)
+    .maybeSingle()
+  if (clientErr) throw new Error(clientErr.message)
+  if (!client || (client as { organization_id: string }).organization_id !== input.organization_id) {
+    throw new Error('That client belongs to another agency.')
+  }
+
   const { data: existingRows, error: lookupErr } = await admin.rpc(
     'find_auth_user_by_email',
     { p_email: input.email },
@@ -120,21 +132,38 @@ export async function provisionClientLogin(
 
   // The on_auth_user_created trigger creates the profile with organization_id
   // defaulted to org zero (it has no way to know the real target org) —
-  // correct it here along with the name.
-  await admin
-    .from('user_profiles')
-    .update({ full_name: input.full_name, organization_id: input.organization_id })
-    .eq('user_id', userId)
+  // correct it here along with the name. This write was unchecked: had it
+  // failed, the login would have stayed in org zero (xRush Agency) while
+  // its membership pointed at another agency's client. Check it, confirm
+  // the row moved, and undo the new login if anything went wrong.
+  try {
+    const { data: moved, error: profileErr } = await admin
+      .from('user_profiles')
+      .update({ full_name: input.full_name, organization_id: input.organization_id })
+      .eq('user_id', userId)
+      .select('organization_id')
+      .maybeSingle()
+    if (profileErr) throw new Error(profileErr.message)
+    if (!moved || (moved as { organization_id: string }).organization_id !== input.organization_id) {
+      throw new Error('Could not set up the new login under this agency')
+    }
 
-  const { error: memErr } = await admin.from('client_memberships').insert({
-    user_id: userId,
-    client_id: input.client_id,
-    status: 'ACTIVE',
-    organization_id: input.organization_id,
-    is_owner: input.is_owner,
-    permissions: input.permissions,
-  })
-  if (memErr) throw new Error(memErr.message)
+    const { error: memErr } = await admin.from('client_memberships').insert({
+      user_id: userId,
+      client_id: input.client_id,
+      status: 'ACTIVE',
+      organization_id: input.organization_id,
+      is_owner: input.is_owner,
+      permissions: input.permissions,
+    })
+    if (memErr) throw new Error(memErr.message)
+  } catch (err) {
+    // Nothing has acted as this user yet, so deleting it is safe.
+    await admin.from('user_profiles').delete().eq('user_id', userId)
+    const { error: delErr } = await admin.auth.admin.deleteUser(userId)
+    if (delErr) console.error('[client-login] could not undo the new login', userId, delErr.message)
+    throw err
+  }
 
   return { user_id: userId, reused_existing_user: false }
 }

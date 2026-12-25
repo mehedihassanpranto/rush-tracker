@@ -1,7 +1,9 @@
 import { createServerFn } from '@tanstack/react-start'
+import { getRequestUrl } from '@tanstack/react-start/server'
 import { getSupabaseAdminClient } from '@/lib/supabase/admin.server'
 import { requirePlatformAdmin } from '@/server/auth/guards.server'
 import { runMetaTokenChecks } from '@/server/monitoring/health-check.server'
+import { runTelegramHealthChecks } from '@/server/telegram/telegram-health.server'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
   CRON_STALE_HOURS,
@@ -45,6 +47,17 @@ export interface SystemHealth {
     data_access_expires_at: string | null
     error: string | null
   }>
+  /** The daily Telegram check (telegram-health.server.ts), one row per bot. */
+  telegram: Array<{
+    kind: 'shared' | 'platform'
+    healthy: boolean
+    configured: boolean
+    checked_at: string
+    problems: Array<string>
+    webhook_url: string | null
+    pending_update_count: number | null
+    reregistered: boolean
+  }>
   errors: {
     last_24h: number
     last_7d: number
@@ -85,18 +98,35 @@ export const getSystemHealthFn = createServerFn({ method: 'GET' }).handler(
       else groups.set(key, { message: e.message, fn_name: e.fn_name, count: 1, last_seen: e.occurred_at })
     }
 
+    type HealthRow = {
+      scope_key: string
+      provider: string
+      checked_at: string
+      configured: boolean
+      valid: boolean | null
+      expires_at: string | null
+      data_access_expires_at: string | null
+      error: string | null
+      details: { webhook_url?: string | null; pending_update_count?: number | null; reregistered?: boolean } | null
+    }
+    const rows = (health.data ?? []) as Array<HealthRow>
+
     return {
       cron,
       metaDueCron,
-      tokens: ((health.data ?? []) as Array<{
-        scope_key: string
-        checked_at: string
-        configured: boolean
-        valid: boolean | null
-        expires_at: string | null
-        data_access_expires_at: string | null
-        error: string | null
-      }>).map((h) => ({
+      telegram: rows
+        .filter((h) => h.provider === 'telegram')
+        .map((h) => ({
+          kind: h.scope_key === 'telegram:platform' ? ('platform' as const) : ('shared' as const),
+          healthy: h.valid === true,
+          configured: h.configured,
+          checked_at: h.checked_at,
+          problems: h.error ? h.error.split('\n') : [],
+          webhook_url: h.details?.webhook_url ?? null,
+          pending_update_count: h.details?.pending_update_count ?? null,
+          reregistered: h.details?.reregistered ?? false,
+        })),
+      tokens: rows.filter((h) => h.provider === 'meta').map((h) => ({
         scope_key: h.scope_key,
         label: h.scope_key === 'platform' ? 'Platform (ad account pool)' : (orgName.get(h.scope_key) ?? h.scope_key),
         state: tokenState({
@@ -125,6 +155,21 @@ export const checkTokensNowFn = createServerFn({ method: 'POST' }).handler(
     await requirePlatformAdmin()
     const results = await runMetaTokenChecks()
     return { checked: results.length }
+  },
+)
+
+/** Re-check both Telegram bots now (same check, healing and alerting as the
+ * nightly cron) — from this deployment's own address, so a webhook that was
+ * left pointing elsewhere is registered here again. */
+export const checkTelegramNowFn = createServerFn({ method: 'POST' }).handler(
+  async (): Promise<{ healthy: number; checked: number; reregistered: number }> => {
+    await requirePlatformAdmin()
+    const results = await runTelegramHealthChecks({ origin: getRequestUrl().origin })
+    return {
+      checked: results.length,
+      healthy: results.filter((r) => r.healthy).length,
+      reregistered: results.filter((r) => r.reregistered).length,
+    }
   },
 )
 

@@ -1,13 +1,12 @@
 import { getSupabaseAdminClient } from '@/lib/supabase/admin.server'
 import { writeAudit } from '@/server/audit/audit.service'
-import { notifyAdmins } from '@/server/notifications/notification.service'
+import { notifyAdmins, notifyPlatformAdmins } from '@/server/notifications/notification.service'
 import {
   isMetaConfigured,
   listMetaBusinessAdAccounts,
   metaStatusLabel,
 } from '@/server/meta/meta.server'
 import { notifyTelegram } from '@/server/telegram/telegram.service'
-import { DEPLOYMENT_ORGANIZATION_ID } from '@/lib/organizations/deployment-org'
 import {
   PLATFORM_CREDENTIALS,
   organizationCredentials,
@@ -54,7 +53,7 @@ export async function syncAdAccountName(
   // for a platform-pool account is the one holding the grant, not the (NULL)
   // owner. Access is authorized by the caller before this is reached, so the
   // update matches on id alone.
-  auditOrganizationId: string,
+  auditOrganizationId: string | null,
 ): Promise<{ renamed: boolean; newName?: string }> {
   if (!metaName || metaName === currentName) return { renamed: false }
   const admin = getSupabaseAdminClient()
@@ -171,13 +170,12 @@ async function syncCredentialSet(
     }
 
     // A pool account has no owner of its own; its audit trail belongs to the
-    // agency currently holding the grant (falling back to the platform's own
-    // organization while it is ungranted).
-    // holderOrg is null only for an ungranted pool account — used below to
-    // send its Telegram alerts to the platform rather than to any agency.
+    // agency currently holding the grant. holderOrg is null only for an
+    // ungranted pool account — a platform-level row, and its alerts go to
+    // the platform rather than to any agency. (It used to fall back to org
+    // zero, filing those under xRush Agency — 000078.)
     const holderOrg = await operatingOrganizationId(admin, row)
-    const operatingOrg = holderOrg ?? DEPLOYMENT_ORGANIZATION_ID
-    accountOrgs.set(row.id, operatingOrg)
+    if (holderOrg) accountOrgs.set(row.id, holderOrg)
 
     let currentName = row.name
     try {
@@ -187,7 +185,7 @@ async function syncCredentialSet(
         meta.name,
         null, // system-initiated, no signed-in actor
         'META_SYNC',
-        operatingOrg,
+        holderOrg,
       )
       if (result.renamed && result.newName) {
         currentName = result.newName
@@ -243,32 +241,48 @@ async function syncCredentialSet(
     }
   }
 
-  if (
-    renamed.length > 0 ||
-    newAvailable > 0 ||
-    newlyDisabledList.length > 0 ||
-    newlyLowList.length > 0
-  ) {
+  // One digest line, counting only the accounts `mine` accepts.
+  const digest = (mine: (id: string) => boolean, withNew: boolean): string | null => {
     const parts: Array<string> = []
-    if (renamed.length > 0) parts.push(`${renamed.length} account(s) renamed`)
-    if (newAvailable > 0) parts.push(`${newAvailable} new account(s) available to import`)
-    if (newlyDisabledList.length > 0) parts.push(`${newlyDisabledList.length} newly disabled`)
-    if (newlyLowList.length > 0) parts.push(`${newlyLowList.length} newly low on balance`)
-    // notifyAdmins fans out within ONE organization. For an agency's own
-    // portfolio that is simply that agency. For the platform pool the touched
-    // accounts can belong to several agencies at once, so the digest goes to
-    // each of them — never a broadcast across tenants.
-    const recipients = platformPool
-      ? [...new Set(accountOrgs.values())]
-      : [credentialOrgId!]
-    const target = recipients.length > 0 ? recipients : [DEPLOYMENT_ORGANIZATION_ID]
-    for (const organizationId of target) {
+    const n = (list: Array<{ id: string }>) => list.filter((a) => mine(a.id)).length
+    if (n(renamed) > 0) parts.push(`${n(renamed)} account(s) renamed`)
+    if (withNew && newAvailable > 0) parts.push(`${newAvailable} new account(s) available to import`)
+    if (n(newlyDisabledList) > 0) parts.push(`${n(newlyDisabledList)} newly disabled`)
+    if (n(newlyLowList) > 0) parts.push(`${n(newlyLowList)} newly low on balance`)
+    return parts.length > 0 ? parts.join(', ') + '.' : null
+  }
+  if (!platformPool) {
+    const message = digest(() => true, true)
+    if (message) {
       await notifyAdmins({
         type: 'META_SYNC',
-        title: platformPool
-          ? 'Platform pool Meta sync'
-          : 'Meta Business Portfolio sync',
-        message: parts.join(', ') + '.',
+        title: 'Meta Business Portfolio sync',
+        message,
+        entityType: 'AD_ACCOUNT',
+        organizationId: credentialOrgId!,
+      })
+    }
+  } else {
+    // The whole pool's digest is the platform's. Each holding agency gets one
+    // counting ONLY the accounts it holds — the pool-wide counts (and the
+    // "new to import" number) are the platform's business, and an ungranted
+    // account's changes must never land in xRush Agency's bell.
+    const all = digest(() => true, true)
+    if (all) {
+      await notifyPlatformAdmins({
+        type: 'META_SYNC',
+        title: 'Platform pool Meta sync',
+        message: all,
+        entityType: 'AD_ACCOUNT',
+      })
+    }
+    for (const organizationId of new Set(accountOrgs.values())) {
+      const message = digest((id) => accountOrgs.get(id) === organizationId, false)
+      if (!message) continue
+      await notifyAdmins({
+        type: 'META_SYNC',
+        title: 'Platform pool Meta sync',
+        message,
         entityType: 'AD_ACCOUNT',
         organizationId,
       })

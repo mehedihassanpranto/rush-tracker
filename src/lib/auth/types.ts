@@ -9,6 +9,11 @@ export type MembershipStatus = 'ACTIVE' | 'INACTIVE'
 export interface SessionMembership {
   membershipId: string
   clientId: string
+  /** The client's own agency (clients.organization_id). Everything a client
+   * login does is tagged with THIS — never the login's profile org (000078,
+   * docs/TENANT_ISOLATION_AUDIT.md). Always equals the login's agency: a
+   * membership in another agency's client isn't loaded at all. */
+  organizationId: string
   clientCode: string
   clientName: string
   clientStatus: ClientStatus

@@ -103,7 +103,7 @@ export const upsertPlanFn = createServerFn({ method: 'POST' })
 
     await writeAudit({
       actorUserId: actor.id,
-      organizationId: actor.organizationId,
+      organizationId: null, // plans are the platform's, not one agency's
       action: data.id ? 'SUBSCRIPTION_PLAN_UPDATED' : 'SUBSCRIPTION_PLAN_CREATED',
       entityType: 'SUBSCRIPTION_PLAN',
       entityId: id,
