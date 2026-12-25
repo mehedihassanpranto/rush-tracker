@@ -82,4 +82,33 @@ test.describe('System health page', () => {
     await expect(tokenRow.getByText('Not working')).toBeVisible()
     await expect(page.getByText(/in 24 h/)).toBeVisible()
   })
+
+  // The cron (test 2) also ran the Telegram check with the inert bot tokens:
+  // both bots are "Not delivering", and — the dev server being http://
+  // localhost — it never tried to re-register a webhook.
+  test('shows both Telegram bots, broken, without touching a webhook', async ({ page }) => {
+    const errors: Array<string> = []
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push(m.text())
+    })
+    await page.goto('/platform/health')
+    await expect(page.getByText('Telegram bots')).toBeVisible()
+    for (const name of ['Agency & client bot', 'Platform bot']) {
+      const row = page.getByRole('row', { name: new RegExp(name) })
+      await expect(row.getByText('Not delivering')).toBeVisible()
+      await expect(row.getByText(/rejected the TELEGRAM_(PLATFORM_)?BOT_TOKEN token/)).toBeVisible()
+    }
+    await expect(page.getByText('Webhook registered again automatically')).toHaveCount(0)
+    expect(errors).toEqual([])
+
+    const admin = adminClient(loadE2EEnv())
+    const { data } = await admin
+      .from('notifications')
+      .select('type, organization_id')
+      .eq('user_id', fixtures().users.platform.id)
+      .eq('type', 'TELEGRAM_UNHEALTHY')
+    // Once per bot, not once per run — and filed under no agency.
+    expect(data?.length).toBe(2)
+    expect(data!.every((n) => n.organization_id === null)).toBe(true)
+  })
 })

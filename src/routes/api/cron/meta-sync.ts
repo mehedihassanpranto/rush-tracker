@@ -7,6 +7,8 @@ import { allSpendAccounts, refreshDailySpend } from '@/server/meta/meta-daily-sp
 import { spendCacheRange } from '@/lib/dashboard/periods'
 import { syncConsumption } from '@/server/finance/consumption.service'
 import { getSupabaseAdminClient } from '@/lib/supabase/admin.server'
+import { getRequestUrl } from '@tanstack/react-start/server'
+import { runTelegramHealthChecks } from '@/server/telegram/telegram-health.server'
 import {
   finishCronRun,
   pruneMonitoringTables,
@@ -58,7 +60,11 @@ export const Route = createFileRoute('/api/cron/meta-sync')({
 
         // The jobs run independently — a failure in one (e.g. Meta
         // unreachable) must not block the others.
-        const [syncResult, retryResult, tokenResult, spendResult, dailySpendResult] = await Promise.allSettled([
+        // Same origin derivation as the Platform → Telegram "Register webhook"
+        // button that set the webhooks up; http or localhost gives null and
+        // the check then never re-registers (expectedWebhookUrlFor).
+        const origin = getRequestUrl().origin
+        const [syncResult, retryResult, tokenResult, spendResult, dailySpendResult, telegramResult] = await Promise.allSettled([
           syncMetaAdAccounts(),
           retryPendingMetaSpendCapSyncs(),
           runMetaTokenChecks(),
@@ -72,6 +78,9 @@ export const Route = createFileRoute('/api/cron/meta-sync')({
             const consumption = await syncConsumption(admin, null)
             return { ...spend, consumption }
           }),
+          // Both Telegram bots: token, webhook address (re-registered if it
+          // drifted), delivery errors — alerts the platform in-app on change.
+          runTelegramHealthChecks({ origin }),
         ])
 
         const failures: Array<string> = []
@@ -81,6 +90,7 @@ export const Route = createFileRoute('/api/cron/meta-sync')({
           ['token check', tokenResult],
           ['pool spend', spendResult],
           ['daily spend + consumption', dailySpendResult],
+          ['telegram health', telegramResult],
         ] as const
         for (const [label, r] of labelled) {
           if (r.status === 'rejected') {
@@ -130,6 +140,7 @@ export const Route = createFileRoute('/api/cron/meta-sync')({
           tokens: tokenResult.status === 'fulfilled' ? tokenResult.value : { error: 'failed' },
           pool_spend: spendResult.status === 'fulfilled' ? spendResult.value : { error: 'failed' },
           daily_spend: dailySpendResult.status === 'fulfilled' ? dailySpendResult.value : { error: 'failed' },
+          telegram: telegramResult.status === 'fulfilled' ? telegramResult.value : { error: 'failed' },
           errors_last_24h: digest.count,
         }
         await finishCronRun(
