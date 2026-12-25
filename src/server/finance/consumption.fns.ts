@@ -566,11 +566,13 @@ export const myTransactionsFn = createServerFn({ method: 'GET' })
       .eq('id', membership.clientId)
       .single()
     if (error) throw new Error(error.message)
-    return listTransactions(admin, (c as { organization_id: string }).organization_id, {
+    const rows = await listTransactions(admin, (c as { organization_id: string }).organization_id, {
       clientId: membership.clientId,
       accountId: data.account_id,
       type: data.type,
       from: data.from,
       to: data.to,
     })
+    // A client sees that the agency posted a row, not which staff member.
+    return rows.map((r) => ({ ...r, created_by_name: r.created_by_name ? 'Agency' : null }))
   })
