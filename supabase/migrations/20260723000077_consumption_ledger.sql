@@ -459,7 +459,8 @@ create trigger ledger_entry_account
 -- 6. Credit follows assignments and credit moves (switched agencies only)
 -- ---------------------------------------------------------------------------
 
--- Assigning: the credit already on the account is the client's to spend.
+-- Assigning: the credit already on the account is the client's to spend
+-- (on a transfer, exactly what the old client had left).
 -- Releasing: whatever credit is left goes back with the account.
 create or replace function public.trg_assignment_credit()
 returns trigger
@@ -478,9 +479,21 @@ begin
   select * into v_acc from public.ad_accounts where id = new.ad_account_id;
 
   if tg_op = 'INSERT' and new.status = 'ACTIVE' then
-    v_amt := round(greatest(0,
-               least(v_acc.current_limit_usd, coalesce(v_acc.meta_spend_cap, v_acc.current_limit_usd))
-               - coalesce(v_acc.meta_amount_spent, 0)), 2);
+    if exists (select 1 from public.ad_account_assignments x
+               where x.ad_account_id = new.ad_account_id and x.id <> new.id
+                 and x.status = 'RELEASED' and x.released_at = now()) then
+      -- A transfer (released and re-assigned in one transaction): the new
+      -- client gets exactly the credit just taken back from the old one.
+      select coalesce(sum(l.usd_amount), 0) into v_amt
+        from public.ledger_entries l
+        where l.ad_account_id = new.ad_account_id and l.type = 'ASSIGNMENT_REVERSAL'
+          and l.created_at = now();
+    else
+      -- A fresh assignment: the headroom left on Meta.
+      v_amt := round(greatest(0,
+                 least(v_acc.current_limit_usd, coalesce(v_acc.meta_spend_cap, v_acc.current_limit_usd))
+                 - coalesce(v_acc.meta_amount_spent, 0)), 2);
+    end if;
     if v_amt > 0 then
       insert into public.ledger_entries
         (client_id, type, reference_type, reference_id, usd_amount, bdt_amount,
@@ -700,10 +713,17 @@ language plpgsql
 security definer
 set search_path = public
 as $$
+-- Posts the change in Meta's daily spend per (account, day). "Posted" counts
+-- every client's rows for that day, so on a transfer day the old client keeps
+-- what was synced before the hand-over (release/transfer sync first) and the
+-- new holder is charged only the rest. A downward revision is taken back from
+-- the current holder first, then from earlier holders, never below zero.
 declare
   r          record;
+  p          record;
   v_posted   numeric(18, 2);
   v_delta    numeric(18, 2);
+  v_take     numeric(18, 2);
   v_ref      text;
   v_cons     integer := 0;
   v_rev      integer := 0;
@@ -720,7 +740,6 @@ begin
         from public.ledger_entries l
         where l.reference_type = 'META_DAILY_SPEND'
           and l.reference_id = d.ad_account_id || ':' || d.spend_date
-          and l.client_id = h.client_id
           and l.type in ('CREDIT_CONSUMPTION', 'USAGE_REVERSAL')
       ), 0) as posted
     from public.meta_daily_spend d
@@ -748,36 +767,71 @@ begin
 
     perform 1 from public.ad_accounts where id = r.ad_account_id for update;
     v_ref := r.ad_account_id || ':' || r.spend_date;
+    -- Re-read under the lock: a concurrent sync may have posted already.
     select coalesce(sum(debit_usd) - sum(credit_usd), 0) into v_posted
       from public.ledger_entries
       where reference_type = 'META_DAILY_SPEND' and reference_id = v_ref
-        and client_id = r.client_id and type in ('CREDIT_CONSUMPTION', 'USAGE_REVERSAL');
+        and type in ('CREDIT_CONSUMPTION', 'USAGE_REVERSAL');
     v_delta := r.spend - v_posted;
     if v_delta = 0 then continue; end if;
 
-    insert into public.ledger_entries
-      (client_id, type, reference_type, reference_id, usd_amount, bdt_amount,
-       debit_bdt, credit_bdt, debit_usd, credit_usd, description, organization_id,
-       ad_account_id, idempotency_key, details)
-    values
-      (r.client_id,
-       (case when v_delta > 0 then 'CREDIT_CONSUMPTION' else 'USAGE_REVERSAL' end)::public.ledger_entry_type,
-       'META_DAILY_SPEND', v_ref, abs(v_delta), 0, 0, 0,
-       greatest(v_delta, 0), greatest(-v_delta, 0),
-       case when v_posted = 0 then format('Meta spend on %s, %s', r.account_code, r.spend_date)
-            else format('Meta revised spend on %s, %s: $%s → $%s', r.account_code, r.spend_date,
-                        to_char(v_posted, 'FM999999990.00'), to_char(r.spend, 'FM999999990.00')) end,
-       r.organization_id, r.ad_account_id,
-       format('spend:%s:%s:%s->%s', r.ad_account_id, r.spend_date, v_posted, r.spend),
-       jsonb_build_object('spend_date', r.spend_date, 'meta_spend_usd', r.spend,
-                          'posted_before_usd', v_posted))
-    on conflict (idempotency_key) do nothing;
-    if found then
-      if v_delta > 0 then v_cons := v_cons + 1; else v_rev := v_rev + 1; end if;
-      if not (r.client_id = any (v_clients)) then
-        v_clients := array_append(v_clients, r.client_id);
+    if v_delta > 0 then
+      insert into public.ledger_entries
+        (client_id, type, reference_type, reference_id, usd_amount, bdt_amount,
+         debit_bdt, credit_bdt, debit_usd, credit_usd, description, organization_id,
+         ad_account_id, idempotency_key, details)
+      values
+        (r.client_id, 'CREDIT_CONSUMPTION', 'META_DAILY_SPEND', v_ref, v_delta, 0, 0, 0,
+         v_delta, 0,
+         case when v_posted = 0 then format('Meta spend on %s, %s', r.account_code, r.spend_date)
+              else format('Meta spend on %s, %s: $%s → $%s', r.account_code, r.spend_date,
+                          to_char(v_posted, 'FM999999990.00'), to_char(r.spend, 'FM999999990.00')) end,
+         r.organization_id, r.ad_account_id,
+         format('spend:%s:%s:%s->%s', r.ad_account_id, r.spend_date, v_posted, r.spend),
+         jsonb_build_object('spend_date', r.spend_date, 'meta_spend_usd', r.spend,
+                            'posted_before_usd', v_posted))
+      on conflict (idempotency_key) do nothing;
+      if found then
+        v_cons := v_cons + 1;
+        if not (r.client_id = any (v_clients)) then v_clients := array_append(v_clients, r.client_id); end if;
       end if;
+      continue;
     end if;
+
+    -- Downward revision: take it back, current holder first.
+    v_delta := -v_delta;
+    for p in
+      select l.client_id, l.organization_id,
+        sum(l.debit_usd) - sum(l.credit_usd) as net
+      from public.ledger_entries l
+      where l.reference_type = 'META_DAILY_SPEND' and l.reference_id = v_ref
+        and l.type in ('CREDIT_CONSUMPTION', 'USAGE_REVERSAL')
+      group by l.client_id, l.organization_id
+      having sum(l.debit_usd) - sum(l.credit_usd) > 0
+      order by (l.client_id = r.client_id) desc, max(l.created_at) desc
+    loop
+      exit when v_delta <= 0;
+      v_take := least(v_delta, p.net);
+      insert into public.ledger_entries
+        (client_id, type, reference_type, reference_id, usd_amount, bdt_amount,
+         debit_bdt, credit_bdt, debit_usd, credit_usd, description, organization_id,
+         ad_account_id, idempotency_key, details)
+      values
+        (p.client_id, 'USAGE_REVERSAL', 'META_DAILY_SPEND', v_ref, v_take, 0, 0, 0,
+         0, v_take,
+         format('Meta revised spend on %s, %s: $%s → $%s', r.account_code, r.spend_date,
+                to_char(v_posted, 'FM999999990.00'), to_char(r.spend, 'FM999999990.00')),
+         p.organization_id, r.ad_account_id,
+         format('spend:%s:%s:%s->%s:%s', r.ad_account_id, r.spend_date, v_posted, r.spend, p.client_id),
+         jsonb_build_object('spend_date', r.spend_date, 'meta_spend_usd', r.spend,
+                            'posted_before_usd', v_posted))
+      on conflict (idempotency_key) do nothing;
+      if found then
+        v_rev := v_rev + 1;
+        v_delta := v_delta - v_take;
+        if not (p.client_id = any (v_clients)) then v_clients := array_append(v_clients, p.client_id); end if;
+      end if;
+    end loop;
   end loop;
 
   foreach v_c in array v_clients loop

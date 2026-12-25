@@ -5,6 +5,7 @@ import { retryPendingMetaSpendCapSyncs } from '@/server/meta/spend-cap-sync.serv
 import { readPoolSpend } from '@/server/platform/meta-spend.service'
 import { allSpendAccounts, refreshDailySpend } from '@/server/meta/meta-daily-spend.service'
 import { spendCacheRange } from '@/lib/dashboard/periods'
+import { syncConsumption } from '@/server/finance/consumption.service'
 import { getSupabaseAdminClient } from '@/lib/supabase/admin.server'
 import {
   finishCronRun,
@@ -63,10 +64,13 @@ export const Route = createFileRoute('/api/cron/meta-sync')({
           runMetaTokenChecks(),
           // The day's Meta spend for the platform's pool (Finance v2, 000063).
           readPoolSpend(null),
-          // Meta's daily spend for every account, for the dashboards (000067).
-          allSpendAccounts().then((rows) => {
+          // Meta's daily spend for every account (000067), then the change in
+          // it posted to each switched agency's books as consumption (000077).
+          allSpendAccounts().then(async (rows) => {
             const { from, to } = spendCacheRange(new Date())
-            return refreshDailySpend(rows, from, to)
+            const spend = await refreshDailySpend(rows, from, to)
+            const consumption = await syncConsumption(admin, null)
+            return { ...spend, consumption }
           }),
         ])
 
@@ -76,7 +80,7 @@ export const Route = createFileRoute('/api/cron/meta-sync')({
           ['spend cap retry', retryResult],
           ['token check', tokenResult],
           ['pool spend', spendResult],
-          ['daily spend', dailySpendResult],
+          ['daily spend + consumption', dailySpendResult],
         ] as const
         for (const [label, r] of labelled) {
           if (r.status === 'rejected') {

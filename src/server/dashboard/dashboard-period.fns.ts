@@ -4,6 +4,7 @@ import { getSupabaseAdminClient } from '@/lib/supabase/admin.server'
 import { requireAdmin, requireClientMembership } from '@/server/auth/guards.server'
 import { adAccountScope, applyAdAccountScope } from '@/server/ad-accounts/scope.server'
 import { readDailySpend, refreshDailySpend } from '@/server/meta/meta-daily-spend.service'
+import { syncConsumption } from '@/server/finance/consumption.service'
 import { UserError } from '@/lib/errors/user-error'
 import { dec } from '@/lib/money/money'
 import { PERMISSIONS } from '@/lib/permissions/permissions'
@@ -133,7 +134,10 @@ export const refreshAgencySpendFn = createServerFn({ method: 'POST' }).handler(
       throw new UserError('Spend was refreshed less than a minute ago — try again shortly')
     }
     const { from, to } = spendCacheRange(new Date())
-    return refreshDailySpend(accounts, from, to)
+    const result = await refreshDailySpend(accounts, from, to)
+    // Fresh spend is fresh consumption: post the change to the books (000077).
+    await syncConsumption(getSupabaseAdminClient(), actor.organizationId)
+    return result
   },
 )
 
