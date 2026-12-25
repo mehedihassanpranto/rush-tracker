@@ -108,6 +108,13 @@ both ad account pages (owner's addendum, 2026-12-26):
   "Owes" with the advance alongside — never netted.
 - **Ad Credit Summary**: Credit Assigned · Credit Consumed · Remaining Credit
   (negative = "Overspent $X" in red; overspend is billed, an alert only).
+  The agency also sees Credit Assigned reconciled under the figure:
+  "Limits approved $X" (LIMIT_APPROVAL + CREDIT_ASSIGNMENT — the old Total
+  approved), then any non-zero opening credit at the switch (CUTOVER
+  assignments), credit returned on release (ASSIGNMENT_REVERSAL), credit
+  adjustments and moves. `assignedBreakdownFor()` splits the same
+  `consumption_effects()` rows that feed Credit Assigned (a reversal joins
+  its original's part), so the parts always add up; clients don't see it.
 - **Financial Summary**, in the owner's row order: Payment Received ·
   Billable Amount · Outstanding Due · Advance Payment (both with taka) ·
   Payment Status. The client's pages word the advance "Applied automatically

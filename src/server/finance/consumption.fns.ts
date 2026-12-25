@@ -13,6 +13,7 @@ import { writeAudit } from '@/server/audit/audit.service'
 import { notifyAdmins, notifyClientMembers } from '@/server/notifications/notification.service'
 import { UserError } from '@/lib/errors/user-error'
 import {
+  assignedBreakdownFor,
   consumptionBuckets,
   consumptionClientOf,
   consumptionClients,
@@ -21,6 +22,7 @@ import {
   listTransactions,
 } from '@/server/finance/consumption.service'
 import type {
+  AssignedBreakdown,
   ConsumptionBucket,
   ConsumptionClient,
   ConsumptionTotals,
@@ -92,6 +94,16 @@ export const clientConsumptionFn = createServerFn({ method: 'GET' })
     const actor = await requireAdmin(PERMISSIONS.CLIENTS_VIEW)
     await ownedClient(actor.organizationId, data.client_id)
     return clientConsumption(actor.organizationId, data.client_id)
+  })
+
+/** Agency only: the client's Credit Assigned reconciled with the limits
+ * approved (the old "Total approved"). */
+export const clientAssignedBreakdownFn = createServerFn({ method: 'GET' })
+  .validator(z.object({ client_id: z.uuid() }))
+  .handler(async ({ data }): Promise<AssignedBreakdown> => {
+    const actor = await requireAdmin(PERMISSIONS.CLIENTS_VIEW)
+    await ownedClient(actor.organizationId, data.client_id)
+    return assignedBreakdownFor(getSupabaseAdminClient(), actor.organizationId, data.client_id)
   })
 
 /** The signed-in client's own figures. */

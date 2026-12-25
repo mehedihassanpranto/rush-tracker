@@ -32,7 +32,7 @@ vi.mock('@/lib/supabase/admin.server', async () => {
   }
 })
 
-const { consumptionBuckets, consumptionClients, listTransactions } = await import('./consumption.service')
+const { assignedBreakdownFor, consumptionBuckets, consumptionClients, listTransactions } = await import('./consumption.service')
 const { clientPeriodTotals } = await import('@/server/dashboard/client-period.service')
 
 const creds = loadLiveTestEnv()
@@ -196,6 +196,14 @@ describe.skipIf(!creds)('client detail page — identities and isolation', () =>
       expect(p.alsoAdvanceUsd).toBe(total.advance_usd)
     })
 
+    it('Credit Assigned reconciles with the limits approved — the parts add up to it', async () => {
+      const total = (await consumptionClients(admin, orgA, clients.a)).get(clients.a)!
+      const b = await assignedBreakdownFor(admin, orgA, clients.a)
+      expect(b.assigned_usd).toBe(dec(total.assigned_usd).toFixed(2))
+      expect(b.limits_approved_usd).toBe('180.00')
+      expect(b.other_usd).toBe('0.00')
+    })
+
     it('an overspent account shows a negative remaining and is billed for all of it', async () => {
       const over = (await consumptionBuckets(admin, orgA, clients.a)).find((b) => b.ad_account_id === accounts.over)!
       expect(over.remaining_usd).toBe('-10.01')
@@ -210,6 +218,13 @@ describe.skipIf(!creds)('client detail page — identities and isolation', () =>
       expect(await consumptionBuckets(admin, orgB, clients.a)).toEqual([])
       expect((await consumptionClients(admin, orgB, clients.a)).size).toBe(0)
       expect(await consumptionBuckets(admin, orgA, clients.b)).toEqual([])
+    })
+
+    it('the Credit Assigned breakdown', async () => {
+      expect((await assignedBreakdownFor(admin, orgA, clients.a)).assigned_usd).toBe('180.00')
+      const leaked = await assignedBreakdownFor(admin, orgB, clients.a)
+      expect(leaked.assigned_usd).toBe('0.00')
+      expect(leaked.limits_approved_usd).toBe('0.00')
     })
 
     it('the transaction history', async () => {
@@ -238,7 +253,15 @@ describe.skipIf(!creds)('client detail page — identities and isolation', () =>
       for (const b of await consumptionBuckets(admin, id as string)) {
         for (const f of identityFailures(b)) failures.push(`${id} ${b.account_code ?? 'unallocated'}: ${f}`)
       }
+      // Credit Assigned's parts add up to it, and nothing is left unexplained.
+      for (const [clientId, c] of await consumptionClients(admin, id as string)) {
+        const b = await assignedBreakdownFor(admin, id as string, clientId)
+        if (b.assigned_usd !== dec(c.assigned_usd).toFixed(2)) {
+          failures.push(`${id} ${clientId}: assigned parts ${b.assigned_usd} ≠ ${c.assigned_usd}`)
+        }
+        if (b.other_usd !== '0.00') failures.push(`${id} ${clientId}: unexplained assigned ${b.other_usd}`)
+      }
     }
     expect(failures).toEqual([])
-  }, 60_000)
+  }, 120_000)
 })

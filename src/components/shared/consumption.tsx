@@ -4,6 +4,7 @@ import { formatBdt, formatUsd } from '@/lib/money/money'
 import {
   CONSUMPTION_STATUS_LABEL,
   accountPosition,
+  assignedBreakdownText,
   remainingCreditDisplay,
 } from '@/lib/finance/consumption'
 import { StatStrip } from '@/components/shared/stat-strip'
@@ -18,7 +19,12 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import type { ConsumptionBucket, ConsumptionClient, ConsumptionStatus } from '@/lib/finance/consumption'
+import type {
+  AssignedBreakdown,
+  ConsumptionBucket,
+  ConsumptionClient,
+  ConsumptionStatus,
+} from '@/lib/finance/consumption'
 import { cn } from '@/lib/utils'
 
 /**
@@ -78,11 +84,14 @@ export function AdCreditSummary({
   figures,
   loading = false,
   reviewCount = 0,
+  assigned,
 }: {
   figures: CreditFigures | undefined
   loading?: boolean
   /** Accounts where spend ran past the credit (Meta overshot the cap). */
   reviewCount?: number
+  /** Agency only: Credit Assigned reconciled with the limits approved. */
+  assigned?: AssignedBreakdown
 }) {
   const f = figures ?? { assigned_usd: '0', consumed_usd: '0', remaining_usd: '0' }
   const overspent = remainingCreditDisplay(f.remaining_usd).overspent
@@ -92,7 +101,11 @@ export function AdCreditSummary({
       <StatStrip
         loading={loading}
         stats={[
-          { label: 'Credit Assigned', value: formatUsd(f.assigned_usd) },
+          {
+            label: 'Credit Assigned',
+            value: formatUsd(f.assigned_usd),
+            hint: assigned ? assignedBreakdownText(assigned) : undefined,
+          },
           { label: 'Credit Consumed', value: formatUsd(f.consumed_usd), hint: 'Spent on Meta' },
           {
             label: 'Remaining Credit',

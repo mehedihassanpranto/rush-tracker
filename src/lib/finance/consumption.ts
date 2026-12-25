@@ -1,4 +1,4 @@
-import { dec } from '@/lib/money/money'
+import { dec, formatUsd } from '@/lib/money/money'
 
 /**
  * Consumption-based accounting (owner, 2026-12-25): a client owes what their
@@ -215,4 +215,112 @@ export interface TransactionRow {
   created_by_name: string | null
   /** A later row reverses this one. */
   reversed: boolean
+}
+
+// ---------------------------------------------------------------------------
+// Credit Assigned, reconciled with the limits approved
+// ---------------------------------------------------------------------------
+
+/**
+ * Where a client's Credit Assigned came from. Every ledger effect that moves
+ * `assigned` (consumption_effects) lands in exactly one part, so the parts
+ * always add up to Credit Assigned:
+ *
+ *  - limits_approved_usd     approved limit requests and assignments
+ *                            (LIMIT_APPROVAL, CREDIT_ASSIGNMENT) — the old
+ *                            "Total approved"
+ *  - opening_usd             credit the switch-over found on an account with
+ *                            no approval behind it (CREDIT_ASSIGNMENT, CUTOVER)
+ *  - released_usd            unused credit returned when an account was
+ *                            released (ASSIGNMENT_REVERSAL), ≤ 0
+ *  - credit_adjustments_usd  the owner's credit adjustments
+ *  - moved_usd               credit moved between the client's own accounts —
+ *                            0 for the client as a whole
+ *  - other_usd               anything else (should stay 0)
+ *
+ * A reversal belongs to the part of the entry it reverses.
+ */
+export interface AssignedBreakdown {
+  assigned_usd: string
+  limits_approved_usd: string
+  opening_usd: string
+  released_usd: string
+  credit_adjustments_usd: string
+  moved_usd: string
+  other_usd: string
+}
+
+export type AssignedPart =
+  | 'limits_approved_usd'
+  | 'opening_usd'
+  | 'released_usd'
+  | 'credit_adjustments_usd'
+  | 'moved_usd'
+  | 'other_usd'
+
+/** The part one ledger entry's assigned effect belongs to. */
+export function assignedPartOf(entryType: string, referenceType: string | null): AssignedPart {
+  switch (entryType) {
+    case 'LIMIT_APPROVAL':
+      return 'limits_approved_usd'
+    case 'CREDIT_ASSIGNMENT':
+      return referenceType === 'CUTOVER' ? 'opening_usd' : 'limits_approved_usd'
+    case 'ASSIGNMENT_REVERSAL':
+      return 'released_usd'
+    case 'CREDIT_ADJUSTMENT':
+      return 'credit_adjustments_usd'
+    case 'CREDIT_TRANSFER_IN':
+    case 'CREDIT_TRANSFER_OUT':
+      return 'moved_usd'
+    default:
+      return 'other_usd'
+  }
+}
+
+export function assignedBreakdown(
+  effects: Array<{ part: AssignedPart; assigned: string | number }>,
+): AssignedBreakdown {
+  const sums: Record<AssignedPart, ReturnType<typeof dec>> = {
+    limits_approved_usd: dec(0),
+    opening_usd: dec(0),
+    released_usd: dec(0),
+    credit_adjustments_usd: dec(0),
+    moved_usd: dec(0),
+    other_usd: dec(0),
+  }
+  let total = dec(0)
+  for (const e of effects) {
+    const v = dec(String(e.assigned))
+    sums[e.part] = sums[e.part].plus(v)
+    total = total.plus(v)
+  }
+  return {
+    assigned_usd: total.toFixed(2),
+    limits_approved_usd: sums.limits_approved_usd.toFixed(2),
+    opening_usd: sums.opening_usd.toFixed(2),
+    released_usd: sums.released_usd.toFixed(2),
+    credit_adjustments_usd: sums.credit_adjustments_usd.toFixed(2),
+    moved_usd: sums.moved_usd.toFixed(2),
+    other_usd: sums.other_usd.toFixed(2),
+  }
+}
+
+/** The Credit Assigned hint: "Limits approved $X", then only the parts that
+ * aren't zero, signed — e.g. "Limits approved $410.00 · −$20.76 returned on
+ * release". */
+export function assignedBreakdownText(b: AssignedBreakdown): string {
+  const out = [`Limits approved ${formatUsd(b.limits_approved_usd)}`]
+  const parts: Array<[string, string]> = [
+    ['opening credit at the switch', b.opening_usd],
+    ['returned on release', b.released_usd],
+    ['credit adjustments', b.credit_adjustments_usd],
+    ['moved', b.moved_usd],
+    ['other', b.other_usd],
+  ]
+  for (const [label, v] of parts) {
+    const d = dec(v)
+    if (d.isZero()) continue
+    out.push(`${d.isNegative() ? '−' : '+'}${formatUsd(d.abs().toFixed(2))} ${label}`)
+  }
+  return out.join(' · ')
 }

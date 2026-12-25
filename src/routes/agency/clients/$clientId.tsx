@@ -35,7 +35,7 @@ import { clientDollarBalanceFn } from '@/server/clients/client-close.fns'
 import { listClientLimitRequestsFn } from '@/server/limit-requests/limit-request.fns'
 import { listUsableMetaAdAccountsFn } from '@/server/meta/meta.fns'
 import { clientNetReceivableFn } from '@/server/finance/net-due.fns'
-import { clientConsumptionFn } from '@/server/finance/consumption.fns'
+import { clientAssignedBreakdownFn, clientConsumptionFn } from '@/server/finance/consumption.fns'
 import {
   AccountPositionCard,
   AdCreditSummary,
@@ -162,6 +162,7 @@ function ClientDetailPage() {
   const listLimitRequests = useServerFn(listClientLimitRequestsFn)
   const getDollarBalance = useServerFn(clientDollarBalanceFn)
   const getConsumption = useServerFn(clientConsumptionFn)
+  const getAssignedBreakdown = useServerFn(clientAssignedBreakdownFn)
   const setMembershipStatus = useServerFn(setClientMembershipStatusFn)
 
   const [editOpen, setEditOpen] = useState(false)
@@ -197,6 +198,13 @@ function ClientDetailPage() {
     queryFn: () => getConsumption({ data: { client_id: clientId } }),
   })
   const live = consumption?.live === true
+  // Credit Assigned reconciled with the limits approved (the old "Total
+  // approved"), shown under the figure.
+  const { data: assignedBreakdown } = useQuery({
+    queryKey: ['consumption', 'assigned', clientId],
+    queryFn: () => getAssignedBreakdown({ data: { client_id: clientId } }),
+    enabled: live,
+  })
   const buckets = consumption?.buckets ?? []
   const dueByAccount = new Map(
     buckets.filter((b) => b.ad_account_id).map((b) => [b.ad_account_id as string, b]),
@@ -406,6 +414,7 @@ function ClientDetailPage() {
             figures={consumption?.client}
             loading={consumptionLoading}
             reviewCount={consumption?.client.review_accounts ?? 0}
+            assigned={assignedBreakdown}
           />
           <ConsumptionFinancialSummary
             figures={consumption?.client}

@@ -17,6 +17,10 @@ an agency is switched over; nothing changes for an unswitched agency.
   another shows "Owes" with the advance beside it, never netted.
 - Ad Credit Summary: Credit Assigned · Credit Consumed · Remaining Credit; a
   negative remaining reads **"Overspent $X"** in red.
+- Agency only: under Credit Assigned, **"Limits approved $X"** (the old Total
+  approved) plus any opening credit at the switch, credit returned on
+  release, credit adjustments or moves — split from the same ledger effects,
+  so the parts always add up to Credit Assigned (`assignedBreakdownFor`).
 - Financial Summary in the owner's order: Payment Received · Billable Amount
   · Outstanding Due · Advance Payment · Payment Status. Client pages:
   "Applied automatically to future usage".

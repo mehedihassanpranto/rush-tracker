@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { accountPosition, advanceMovePreview, remainingCreditDisplay } from './consumption'
+import {
+  accountPosition,
+  advanceMovePreview,
+  assignedBreakdown,
+  assignedBreakdownText,
+  assignedPartOf,
+  remainingCreditDisplay,
+} from './consumption'
 
 const f = (due: string, advance: string, dueBdt: string | null = null, advanceBdt: string | null = null) => ({
   due_usd: due,
@@ -56,5 +63,51 @@ describe('advanceMovePreview', () => {
       sourceAdvanceAfter: '10.00', targetDueAfter: '0.00', valid: true,
     })
     expect(advanceMovePreview({ advance_usd: '30', due_usd: '0' }, { advance_usd: '0', due_usd: '20' }, '25').valid).toBe(false)
+  })
+})
+
+describe('assignedBreakdown — Credit Assigned reconciled with the limits approved', () => {
+  it('puts each entry type in one part', () => {
+    expect(assignedPartOf('LIMIT_APPROVAL', 'LIMIT_REQUEST')).toBe('limits_approved_usd')
+    expect(assignedPartOf('CREDIT_ASSIGNMENT', 'LIMIT_REQUEST')).toBe('limits_approved_usd')
+    expect(assignedPartOf('CREDIT_ASSIGNMENT', 'CUTOVER')).toBe('opening_usd')
+    expect(assignedPartOf('ASSIGNMENT_REVERSAL', 'ASSIGNMENT')).toBe('released_usd')
+    expect(assignedPartOf('CREDIT_ADJUSTMENT', null)).toBe('credit_adjustments_usd')
+    expect(assignedPartOf('CREDIT_TRANSFER_IN', null)).toBe('moved_usd')
+    expect(assignedPartOf('CREDIT_TRANSFER_OUT', null)).toBe('moved_usd')
+    expect(assignedPartOf('SOMETHING_NEW', null)).toBe('other_usd')
+  })
+
+  it('the parts always add up to Credit Assigned', () => {
+    const b = assignedBreakdown([
+      { part: 'limits_approved_usd', assigned: 280 },
+      { part: 'limits_approved_usd', assigned: 280 },
+      { part: 'limits_approved_usd', assigned: -280 }, // a reversed duplicate approval
+      { part: 'opening_usd', assigned: '0.81' },
+      { part: 'released_usd', assigned: '-20.76' },
+      { part: 'credit_adjustments_usd', assigned: 5 },
+      { part: 'moved_usd', assigned: -50 },
+      { part: 'moved_usd', assigned: 50 },
+    ])
+    expect(b).toEqual({
+      assigned_usd: '265.05',
+      limits_approved_usd: '280.00',
+      opening_usd: '0.81',
+      released_usd: '-20.76',
+      credit_adjustments_usd: '5.00',
+      moved_usd: '0.00',
+      other_usd: '0.00',
+    })
+  })
+
+  it('names only the parts that are not zero', () => {
+    const zero = {
+      assigned_usd: '0.00', limits_approved_usd: '0.00', opening_usd: '0.00', released_usd: '0.00',
+      credit_adjustments_usd: '0.00', moved_usd: '0.00', other_usd: '0.00',
+    }
+    expect(assignedBreakdownText({ ...zero, assigned_usd: '25198.83', limits_approved_usd: '25198.83' }))
+      .toBe('Limits approved $25,198.83')
+    expect(assignedBreakdownText({ ...zero, limits_approved_usd: '410.00', released_usd: '-20.76', opening_usd: '0.81' }))
+      .toBe('Limits approved $410.00 · +$0.81 opening credit at the switch · −$20.76 returned on release')
   })
 })

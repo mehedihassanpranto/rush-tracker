@@ -209,6 +209,8 @@ test('agency client page: credit and billing summaries, per-account table, trans
 
   const credit = page.getByRole('region', { name: 'Ad credit summary' })
   await expect(credit).toContainText('Credit Assigned$150.00')
+  // Reconciled with the limits approved (the old "Total approved").
+  await expect(credit).toContainText('Limits approved $150.00')
   await expect(credit).toContainText('Credit Consumed')
   await expect(credit).toContainText('$70.00')
   await expect(credit).toContainText('Remaining Credit')
@@ -262,6 +264,8 @@ test('client portal: dashboard, due page, pay dialog and transactions', async ({
 
   await expect(page.getByRole('region', { name: 'Account position' })).toContainText('Owes $10.00')
   await expect(page.getByRole('region', { name: 'Ad credit summary' })).toContainText('$150.00')
+  // The reconciliation is the agency's: clients see only the client-safe list.
+  await expect(page.getByRole('region', { name: 'Ad credit summary' })).not.toContainText('Limits approved')
   const clientMoney = page.getByRole('region', { name: 'Financial summary' })
   await expect(clientMoney).toContainText('$10.00')
   await expect(clientMoney).toContainText('Applied automatically to future usage')
