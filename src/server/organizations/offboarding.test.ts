@@ -20,6 +20,9 @@ import { loadLiveTestEnv } from '@/test/live-env'
 const OFFBOARD_ORDER = [
   'notifications',
   'audit_logs',
+  // Points at ledger rows (out/in entries) and at accounts, clients and
+  // logins (000077), so it goes before all of them.
+  'advance_adjustment_requests',
   'adjustments',
   'ledger_entries',
   'payments',

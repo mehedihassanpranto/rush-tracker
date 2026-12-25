@@ -42,6 +42,8 @@ export const paymentSubmitSchema = z.object({
   transaction_reference: z.string().trim().max(200).optional(),
   note: z.string().trim().max(1000).optional(),
   payment_request_id: z.uuid().optional(),
+  // The ad account it pays (consumption billing, 000077); omit = oldest due first.
+  ad_account_id: z.uuid().optional(),
   file_name: z.string().trim().min(1).max(255),
   mime_type: z.enum(ALLOWED_PROOF_MIME),
   data_base64: z.string().min(1),
@@ -59,6 +61,8 @@ export const paymentApproveSchema = z.object({
   // Taka per dollar to convert it at (000072); omit for the client's rate.
   // The dollars credited are fixed by this, once.
   usd_rate: usdRate.optional(),
+  // Set or correct the ad account it pays (consumption billing); null = none.
+  ad_account_id: z.uuid().nullable().optional(),
 })
 
 export const paymentRejectSchema = z.object({

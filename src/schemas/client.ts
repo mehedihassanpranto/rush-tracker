@@ -9,7 +9,9 @@ const optionalText = z
   .transform((v) => (v === '' ? undefined : v))
 
 export const clientStatusEnum = z.enum(['ACTIVE', 'INACTIVE', 'SUSPENDED'])
-export const clientSegmentEnum = z.enum(['prepaid', 'partial', 'postpaid'])
+// 'partial' was dropped on 2026-12-25 (owner); old limit requests may still
+// carry it as a snapshot, so the type keeps it, but no client can be set to it.
+export const clientSegmentEnum = z.enum(['prepaid', 'postpaid'])
 
 // USD→BDT rate charged per dollar for this client.
 const usdRate = z.coerce

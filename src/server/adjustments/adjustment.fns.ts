@@ -5,6 +5,9 @@ import { requireAdmin } from '@/server/auth/guards.server'
 import { PERMISSIONS } from '@/lib/permissions/permissions'
 import { adjustmentCreateSchema, reverseSchema } from '@/schemas/adjustment'
 import type { AdjustmentWithClient } from '@/types/domain'
+import { consumptionLive } from '@/server/finance/consumption.service'
+import { writeAudit } from '@/server/audit/audit.service'
+import { UserError } from '@/lib/errors/user-error'
 
 function friendlyRpcError(message: string): string {
   return message.replace(/^.*?:\s*/, '').trim() || message
@@ -35,6 +38,47 @@ export const createAdjustmentFn = createServerFn({ method: 'POST' })
   .handler(async ({ data }): Promise<{ adjustment_id: string }> => {
     const actor = await requireAdmin(PERMISSIONS.ADJUSTMENTS_CREATE)
     const admin = getSupabaseAdminClient()
+
+    // Consumption billing (000077): a change to what's owed is a billing
+    // adjustment — agency owner only (the RPC enforces it too), optionally on
+    // one ad account.
+    if (await consumptionLive(admin, actor.organizationId)) {
+      if (actor.role !== 'SUPER_ADMIN') {
+        throw new UserError('Only the agency owner can change what a client owes')
+      }
+      const { data: ledgerId, error } = await admin.rpc('create_billing_adjustment', {
+        p_organization_id: actor.organizationId,
+        p_client_id: data.client_id,
+        p_ad_account_id: data.ad_account_id ?? null,
+        p_direction: data.type === 'ADD_DUE' ? 'CHARGE' : 'DISCOUNT',
+        p_amount_usd: data.amount_usd,
+        p_reason: data.reason,
+        p_internal_note: data.internal_note ?? null,
+        p_actor: actor.id,
+      })
+      if (error) {
+        const coded = /^[A-Z_]+:\s*(.+)$/s.exec(error.message)
+        throw coded ? new UserError(coded[1].trim()) : new Error(error.message)
+      }
+      await writeAudit({
+        actorUserId: actor.id,
+        action: 'BILLING_ADJUSTMENT_POSTED',
+        entityType: 'CLIENT',
+        entityId: data.client_id,
+        newValues: { ledger_id: ledgerId, ...data },
+        organizationId: actor.organizationId,
+      })
+      const { data: adj } = await admin
+        .from('adjustments')
+        .select('id')
+        .eq('ledger_entry_id', ledgerId as string)
+        .maybeSingle()
+      return { adjustment_id: ((adj as { id: string } | null)?.id ?? ledgerId) as string }
+    }
+
+    if (data.ad_account_id) {
+      throw new UserError('Adjustments can\u2019t be tied to an ad account yet')
+    }
     const { data: id, error } = await admin.rpc('create_adjustment', {
       p_client_id: data.client_id,
       p_type: data.type,

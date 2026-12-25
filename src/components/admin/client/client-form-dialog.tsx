@@ -51,7 +51,7 @@ const formSchema = z.object({
     .min(1, 'Enter the USD rate')
     .refine((v) => Number(v) > 0, 'Must be greater than zero'),
   status: z.enum(['ACTIVE', 'INACTIVE', 'SUSPENDED']),
-  segment: z.enum(['prepaid', 'partial', 'postpaid']),
+  segment: z.enum(['prepaid', 'postpaid']),
 })
 
 type FormValues = z.infer<typeof formSchema>
@@ -99,7 +99,8 @@ export function ClientFormDialog({
         address: client?.address ?? '',
         usd_rate: client ? String(client.usd_rate) : '',
         status: client?.status ?? 'ACTIVE',
-        segment: client?.segment ?? 'postpaid',
+        // A legacy 'partial' client (dropped 2026-12-25) is edited as postpaid.
+        segment: client?.segment === 'prepaid' ? 'prepaid' : 'postpaid',
       })
       setApplyToAccounts(true)
     }
@@ -316,19 +317,15 @@ export function ClientFormDialog({
                       <SelectItem value="prepaid">
                         Prepaid (Full Amount)
                       </SelectItem>
-                      <SelectItem value="partial">
-                        Partial (Pay Some Now)
-                      </SelectItem>
                       <SelectItem value="postpaid">
                         Postpaid (Due System)
                       </SelectItem>
                     </SelectContent>
                   </Select>
                   <p className="text-xs text-muted-foreground">
-                    Prepaid clients must pay the full amount (with proof) to
-                    submit a request. Partial clients pay some amount now
-                    (editable, with proof) and owe the rest. Postpaid clients
-                    request first and settle the due later.
+                    Prepaid clients pay the full amount (with proof) to submit
+                    a request. Postpaid clients request first and pay for what
+                    they spend later.
                   </p>
                   <FormMessage />
                 </FormItem>

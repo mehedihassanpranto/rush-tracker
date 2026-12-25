@@ -406,6 +406,8 @@ export interface Payment {
   admin_note: string | null
   rejection_reason: string | null
   created_at: string
+  /** The ad account it pays (000077); null = applied to the oldest due. */
+  ad_account_id?: string | null
 }
 
 export interface PaymentWithClient extends Payment {
@@ -443,8 +445,13 @@ export interface DueSummary {
   pending_bdt: string
   pending_count: number
   /** The most taka it can submit now (submit_payment's guard): dollars owed
-   * × rate, less pending taka. null without a usable rate. */
+   * × rate, less pending taka. null without a usable rate, and always null on
+   * consumption billing (000077), where paying ahead becomes an advance. */
   max_submit_bdt: string | null
+  /** The agency bills on spend (000077): due/advance are per ad account. */
+  consumption_live?: boolean
+  /** Advance (paid ahead of spend), on consumption billing. */
+  advance_usd?: string
 }
 
 // ---------------------------------------------------------------------------

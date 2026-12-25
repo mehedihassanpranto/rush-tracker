@@ -14,6 +14,8 @@ export const adjustmentCreateSchema = z.object({
   amount_usd: usdAmount,
   reason: z.string().trim().min(1, 'A reason is required').max(1000),
   internal_note: z.string().trim().max(1000).optional(),
+  // Consumption billing (000077): the ad account it applies to; omit = client-level.
+  ad_account_id: z.uuid().optional(),
 })
 
 export const reverseSchema = z.object({
