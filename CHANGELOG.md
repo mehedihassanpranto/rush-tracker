@@ -8,6 +8,33 @@ changes — see the "Changelog convention" note in `CLAUDE.md`.
 
 ## 2026-12-26
 
+**Client page figures (consumption billing, owner's addendum)** — shows once
+an agency is switched over; nothing changes for an unswitched agency.
+- **Account Position** headline replaces Net Credit on the agency client
+  page, the client dashboard and Due page, and both ad account pages: "Owes
+  $X" / "Prepaid $X — the next $X of usage is already paid" / "Settled", in
+  USD with taka. A client owing on one account while holding advance on
+  another shows "Owes" with the advance beside it, never netted.
+- Ad Credit Summary: Credit Assigned · Credit Consumed · Remaining Credit; a
+  negative remaining reads **"Overspent $X"** in red.
+- Financial Summary in the owner's order: Payment Received · Billable Amount
+  · Outstanding Due · Advance Payment · Payment Status. Client pages:
+  "Applied automatically to future usage".
+- The per-account table is now a **breakdown**: the same rows down the side,
+  the client total, then a column per ad account (released ones tagged).
+- Period cards: "Credit consumed" once switched; **"Paid by client" in USD**
+  with taka beside (agency dashboard too; new `collection_usd`, from the
+  ledger's `credit_usd`, no migration).
+- Agency client page: Meta Due column renamed **"Payable to Meta"**, Meta's
+  "Remaining" → "Spendable on Meta" once switched (apart from Remaining
+  Credit). Adjustments with no dollar figure say "USD missing".
+- Tests: `accountPosition` unit tests; live `client-page.test.ts` (the
+  addendum's identities on every bucket, BDT = USD × rate to the cent, client
+  total = sum of accounts, and every data source the page reads returns
+  nothing to another agency); period dollars by Dhaka day; e2e updated.
+- CL-0002's rate set to ৳130 on production (owner's instruction; audit row
+  CLIENT_UPDATED).
+
 **Tenant isolation — a row can no longer be saved under the wrong agency**
 (owner's report: an xRush Digital client's limit request showed in xRush
 Agency's portal; `docs/TENANT_ISOLATION_AUDIT.md`). No incident rows exist on

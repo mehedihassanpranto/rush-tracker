@@ -93,6 +93,58 @@ export function emptyConsumptionClient(clientId: string): ConsumptionClient {
   }
 }
 
+/**
+ * Account Position — the one-line answer the client page leads with (owner's
+ * addendum, 2026-12-26; replaces Net Credit). Read straight off the server's
+ * due and advance (which come from billable and paid only, never assigned
+ * credit):
+ *
+ *  - due > 0      → OWES that due (red). At client level a due on one account
+ *                   and an advance on another are NOT netted — advance moves
+ *                   between accounts only by an approved Advance adjustment —
+ *                   so the advance rides along as `alsoAdvanceUsd`.
+ *  - advance > 0  → PREPAID: the next $X of usage is already paid (green).
+ *  - otherwise    → SETTLED.
+ */
+export type PositionKind = 'OWES' | 'PREPAID' | 'SETTLED'
+
+export interface AccountPosition {
+  kind: PositionKind
+  /** The due (OWES) or the advance (PREPAID); '0.00' when SETTLED. */
+  usd: string
+  bdt: string | null
+  /** OWES only: advance held on other accounts at the same time. */
+  alsoAdvanceUsd: string | null
+  alsoAdvanceBdt: string | null
+}
+
+export function accountPosition(
+  f: Pick<ConsumptionBucket, 'due_usd' | 'advance_usd' | 'due_bdt' | 'advance_bdt'>,
+): AccountPosition {
+  const due = dec(f.due_usd ?? 0)
+  const advance = dec(f.advance_usd ?? 0)
+  if (due.gt(0)) {
+    return {
+      kind: 'OWES',
+      usd: due.toFixed(2),
+      bdt: f.due_bdt,
+      alsoAdvanceUsd: advance.gt(0) ? advance.toFixed(2) : null,
+      alsoAdvanceBdt: advance.gt(0) ? f.advance_bdt : null,
+    }
+  }
+  if (advance.gt(0)) {
+    return { kind: 'PREPAID', usd: advance.toFixed(2), bdt: f.advance_bdt, alsoAdvanceUsd: null, alsoAdvanceBdt: null }
+  }
+  return { kind: 'SETTLED', usd: '0.00', bdt: null, alsoAdvanceUsd: null, alsoAdvanceBdt: null }
+}
+
+/** Remaining credit as shown: a negative remaining is "Overspent $X" (spend
+ * ran past the credit — billed as used, an alert only). */
+export function remainingCreditDisplay(remainingUsd: string): { overspent: boolean; usd: string } {
+  const r = dec(remainingUsd ?? 0)
+  return r.lt(0) ? { overspent: true, usd: r.abs().toFixed(2) } : { overspent: false, usd: r.toFixed(2) }
+}
+
 /** Before/after of moving `amount` of advance from one account to another —
  * the confirmation preview only; the database re-checks every cap. */
 export function advanceMovePreview(

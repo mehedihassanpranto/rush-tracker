@@ -18,8 +18,9 @@ import { StatusBadge } from '@/components/shared/status-badge'
 import { PayDialog } from '@/components/client/pay-dialog'
 import { myConsumptionFn } from '@/server/finance/consumption.fns'
 import {
+  AccountPositionCard,
   AdCreditSummary,
-  ConsumptionAccountsTable,
+  ConsumptionBreakdownTable,
   ConsumptionFinancialSummary,
 } from '@/components/shared/consumption'
 import { AdjustAdvanceDialog } from '@/components/shared/consumption-dialogs'
@@ -143,6 +144,7 @@ function DuePage() {
         <Skeleton className="mb-6 h-24 w-full" />
       ) : live ? (
         <div className="mb-6 space-y-4">
+          <AccountPositionCard figures={consumption?.client} loading={consumptionLoading} audience="client" />
           <AdCreditSummary
             figures={consumption?.client}
             loading={consumptionLoading}
@@ -151,7 +153,7 @@ function DuePage() {
           <ConsumptionFinancialSummary
             figures={consumption?.client}
             loading={consumptionLoading}
-            unallocatedUsd={consumption?.client.unallocated_usd}
+            audience="client"
           />
           {Number(due.pending_bdt) > 0 && (
             <p className="text-sm text-muted-foreground">
@@ -163,8 +165,9 @@ function DuePage() {
             <h2 className="text-sm font-medium text-muted-foreground">
               Ad accounts — credit and billing
             </h2>
-            <ConsumptionAccountsTable
+            <ConsumptionBreakdownTable
               buckets={buckets}
+              total={consumption?.client}
               linkTo="client"
               emptyText="No ad accounts yet."
             />

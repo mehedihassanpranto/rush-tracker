@@ -149,7 +149,11 @@ short; detail belongs in the changelog.
     (`AAR-…`, an agency asks the platform for a new account).
   - **Remaining** = Meta `spend_cap − amount_spent`; **Current balance** = the
     client's due (our ledger); **Meta Due / Balance owed to Meta** = Meta's own
-    `balance`. Never reuse one label for another.
+    `balance`. Never reuse one label for another. On switched (consumption)
+    pages **Remaining Credit** = assigned − consumed (negative = "Overspent");
+    there Meta's cap − spent is "Spendable on Meta", Meta Due is "Payable to
+    Meta" (agency only), and the headline is Account Position
+    (`accountPosition()`) — due and advance never netted across accounts.
   - Team Members (a client's own logins, `client_memberships`) vs the removed
     Employees feature. The `employees`/`client_employees` tables still exist on
     purpose — don't drop them.

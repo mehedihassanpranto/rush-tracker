@@ -3,7 +3,7 @@ import { loadE2EEnv } from './support/env'
 import { fixtures } from './support/fixtures'
 import { PASSWORD, adminClient } from './support/seed'
 import { signIn } from './support/sign-in'
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 /**
@@ -55,6 +55,19 @@ async function must<T>(p: PromiseLike<{ data: T; error: { message: string } | nu
   const { data, error } = await p
   if (error || data == null) throw new Error(`${what}: ${error?.message ?? 'no data'}`)
   return data
+}
+
+/** The breakdown has the figures down the side and one column per ad
+ * account (owner's addendum, 2026-12-26): the cell where `figure`'s row
+ * meets the column headed by `account`. */
+async function breakdownCell(table: Locator, account: string, figure: string): Promise<Locator> {
+  // allInnerTexts() doesn't wait: let the table render first.
+  await expect(table.getByRole('columnheader').filter({ hasText: account }).first()).toBeVisible()
+  const headers = await table.getByRole('columnheader').allInnerTexts()
+  const col = headers.findIndex((h) => h.includes(account))
+  expect(col, `column for ${account}`).toBeGreaterThan(0)
+  const row = table.getByRole('row').filter({ has: table.page().getByRole('cell', { name: figure, exact: true }) })
+  return row.getByRole('cell').nth(col)
 }
 
 async function shoot(page: Page, name: string) {
@@ -187,11 +200,22 @@ test('agency client page: credit and billing summaries, per-account table, trans
   await page.waitForURL(/\/agency/)
   await page.goto(`/agency/clients/${clientId}`)
 
+  // The headline: A2 owes $10 while A1 holds $20 ahead — not netted.
+  const position = page.getByRole('region', { name: 'Account position' })
+  await expect(position).toContainText('Owes $10.00')
+  await expect(position).toContainText('৳1,200')
+  await expect(position).toContainText('Also $20.00')
+  await expect(position).toContainText('not netted')
+
   const credit = page.getByRole('region', { name: 'Ad credit summary' })
-  await expect(credit).toContainText('$150.00')
+  await expect(credit).toContainText('Credit Assigned$150.00')
+  await expect(credit).toContainText('Credit Consumed')
   await expect(credit).toContainText('$70.00')
+  await expect(credit).toContainText('Remaining Credit')
   await expect(credit).toContainText('$80.00')
   const money = page.getByRole('region', { name: 'Financial summary' })
+  // The owner's row order: Payment Received before Billable Amount.
+  await expect(money).toHaveText(/Payment Received.*Billable Amount.*Outstanding Due.*Advance Payment.*Payment Status/)
   await expect(money).toContainText('$10.00')
   await expect(money).toContainText('৳1,200')
   await expect(money).toContainText('$20.00')
@@ -199,11 +223,21 @@ test('agency client page: credit and billing summaries, per-account table, trans
   await expect(money).toContainText('Partially paid')
 
   const table = page.getByRole('region', { name: 'Ad accounts — credit and billing' })
-  const a1 = table.getByRole('row').filter({ hasText: accounts.A1.name })
-  const a2 = table.getByRole('row').filter({ hasText: accounts.A2.name })
-  await expect(a1).toContainText('Advance')
-  await expect(a2).toContainText('Unpaid')
+  await expect(table.getByRole('columnheader', { name: 'Client total' })).toBeVisible()
+  await expect(await breakdownCell(table, accounts.A1.name, 'Payment Status')).toHaveText('Advance')
+  await expect(await breakdownCell(table, accounts.A2.name, 'Payment Status')).toHaveText('Unpaid')
+  await expect(await breakdownCell(table, accounts.A1.name, 'Account Position')).toHaveText('Prepaid $20.00')
+  await expect(await breakdownCell(table, accounts.A2.name, 'Account Position')).toHaveText('Owes $10.00')
+  await expect(await breakdownCell(table, 'Client total', 'Credit Assigned')).toHaveText('$150.00')
+
+  // Period cards: switched over, the spend is the credit consumed.
+  await expect(page.getByText('Credit consumed', { exact: true }).first()).toBeVisible()
   await shoot(page, 'agency-client')
+
+  // Meta's own figures, agency only, named apart from the client's figures.
+  await page.getByRole('tab', { name: /Ad Accounts/ }).click()
+  await expect(page.getByRole('columnheader', { name: 'Payable to Meta' })).toBeVisible()
+  await expect(page.getByRole('columnheader', { name: 'Spendable on Meta' })).toBeVisible()
 
   await page.getByRole('tab', { name: /Ledger/ }).click()
   await expect(page.getByText(`Meta spend ${SPEND_DAY}`).first()).toBeVisible()
@@ -226,13 +260,19 @@ test('client portal: dashboard, due page, pay dialog and transactions', async ({
   await signIn(page, users.client.email)
   await page.waitForURL(/\/client/)
 
+  await expect(page.getByRole('region', { name: 'Account position' })).toContainText('Owes $10.00')
   await expect(page.getByRole('region', { name: 'Ad credit summary' })).toContainText('$150.00')
-  await expect(page.getByRole('region', { name: 'Financial summary' })).toContainText('$10.00')
+  const clientMoney = page.getByRole('region', { name: 'Financial summary' })
+  await expect(clientMoney).toContainText('$10.00')
+  await expect(clientMoney).toContainText('Applied automatically to future usage')
+  // Client-safe: none of the agency's Meta figures.
+  await expect(page.getByText(/Meta Due|Payable to Meta/)).toHaveCount(0)
   await shoot(page, 'client-dashboard')
 
   await page.goto('/client/due')
   const table = page.getByRole('region', { name: 'Ad accounts — credit and billing' })
-  await expect(table.getByRole('row').filter({ hasText: accounts.A2.name })).toContainText('Unpaid')
+  await expect(await breakdownCell(table, accounts.A2.name, 'Payment Status')).toHaveText('Unpaid')
+  await expect(page.getByText(/Meta Due|Payable to Meta/)).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Adjust advance' })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Transactions' })).toContainText(`Meta spend ${SPEND_DAY}`)
   await shoot(page, 'client-due')
@@ -275,8 +315,11 @@ test('agency moves advance from A1 to A2 and the due clears', async ({ page }) =
   await expect(money).toContainText('Outstanding Due$0.00')
   await expect(money).toContainText('$10.00৳1,200')
   await expect(money).toContainText('Payment StatusAdvance')
+  const position = page.getByRole('region', { name: 'Account position' })
+  await expect(position).toContainText('Prepaid $10.00')
+  await expect(position).toContainText('The next $10.00 of usage is already paid.')
   const table = page.getByRole('region', { name: 'Ad accounts — credit and billing' })
-  await expect(table.getByRole('row').filter({ hasText: accounts.A2.name })).toContainText('Paid')
+  await expect(await breakdownCell(table, accounts.A2.name, 'Payment Status')).toHaveText('Paid')
 
   const { data } = await admin.rpc('consumption_client_balances', { p_organization_id: org, p_client_id: clientId })
   const row = (data as Array<{ due_usd: number; advance_usd: number }>)[0]

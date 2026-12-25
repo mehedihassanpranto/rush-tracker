@@ -129,7 +129,11 @@ function AdjustmentsPage() {
                   <StatusBadge status={a.type} />
                 </TableCell>
                 <TableCell className="num text-right font-medium">
-                  {a.amount_usd != null ? formatUsd(a.amount_usd) : '—'}
+                  {a.amount_usd != null ? (
+                    formatUsd(a.amount_usd)
+                  ) : (
+                    <span className="text-xs font-normal text-muted-foreground">USD missing</span>
+                  )}
                 </TableCell>
                 <TableCell className="num text-right text-muted-foreground">
                   {formatBdt(a.amount_bdt)}

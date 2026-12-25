@@ -9,6 +9,7 @@ import { UserError } from '@/lib/errors/user-error'
 import { dec } from '@/lib/money/money'
 import { PERMISSIONS } from '@/lib/permissions/permissions'
 import {
+  agencyPaymentsUsdByDay,
   clientPeriodTotals,
   refreshClientSpend,
   withoutBilling,
@@ -37,7 +38,7 @@ export type { PeriodDay, PeriodTotals }
  *              no history).
  *   Approved   ledger LIMIT_APPROVAL rows by Asia/Dhaka day (USD and the BDT
  *              billed) — the same rule as the "today" cards.
- *   Collected  ledger PAYMENT rows by Asia/Dhaka day.
+ *   Collected  ledger PAYMENT rows by Asia/Dhaka day, in taka and dollars.
  */
 
 const periodSchema = z.object({ period: z.enum(DASHBOARD_PERIODS) })
@@ -67,9 +68,10 @@ export const agencyPeriodTotalsFn = createServerFn({ method: 'GET' })
 
     const accounts = await scopedSpendAccounts(org)
     const ids = accounts.map((a) => a.id)
-    const [ledger, spend] = await Promise.all([
+    const [ledger, spend, paidUsd] = await Promise.all([
       admin.rpc('agency_daily_totals', { p_organization_id: org, p_from: from, p_to: to }),
       readDailySpend(ids, from, to),
+      agencyPaymentsUsdByDay(org, from, to),
     ])
     if (ledger.error) throw new Error(ledger.error.message)
 
@@ -96,6 +98,7 @@ export const agencyPeriodTotalsFn = createServerFn({ method: 'GET' })
         approved_limit_usd: money(l?.approved_limit_usd),
         approved_billing_bdt: money(l?.approved_billing_bdt),
         collection_bdt: money(l?.collection_bdt),
+        collection_usd: (paidUsd.get(date) ?? dec(0)).toFixed(2),
       }
     })
     const total = (k: keyof Omit<PeriodDay, 'date'>) => days.reduce((s, d) => s.plus(d[k]), dec(0)).toFixed(2)
@@ -109,6 +112,7 @@ export const agencyPeriodTotalsFn = createServerFn({ method: 'GET' })
         approved_limit_usd: total('approved_limit_usd'),
         approved_billing_bdt: total('approved_billing_bdt'),
         collection_bdt: total('collection_bdt'),
+        collection_usd: total('collection_usd'),
       },
       days: days.reverse(),
       billing: true,

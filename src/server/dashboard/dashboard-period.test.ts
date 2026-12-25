@@ -1,7 +1,21 @@
 import { createClient } from '@supabase/supabase-js'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { loadLiveTestEnv } from '@/test/live-env'
 import type { SupabaseClient } from '@supabase/supabase-js'
+
+vi.mock('@/lib/supabase/admin.server', async () => {
+  const { loadLiveTestEnv: load } = await import('@/test/live-env')
+  const c = load()
+  const client = c ? createClient(c.url, c.serviceKey, { auth: { persistSession: false, autoRefreshToken: false } }) : null
+  return {
+    getSupabaseAdminClient: () => {
+      if (!client) throw new Error('no staging credentials')
+      return client
+    },
+  }
+})
+
+const { agencyPaymentsUsdByDay } = await import('./client-period.service')
 
 /**
  * Dashboard period figures (migration 000067) against staging:
@@ -85,6 +99,13 @@ describe.skipIf(!creds)('dashboard period totals (000067)', () => {
       '2026-10-22': [100, 13000, 0],
       '2026-10-23': [40, 5200, 9000],
     })
+  })
+
+  it('sums client payments in DOLLARS by Asia/Dhaka day, for this agency only', async () => {
+    // ৳9,000 at ৳130 = $69.23; the other agency's ৳77,777 never shows up.
+    const byDay = await agencyPaymentsUsdByDay(org, '2026-10-22', '2026-10-23')
+    expect(Object.fromEntries([...byDay].map(([d, v]) => [d, v.toFixed(2)]))).toEqual({ '2026-10-23': '69.23' })
+    expect((await agencyPaymentsUsdByDay(other, '2026-10-22', '2026-10-23')).get('2026-10-23')?.toFixed(2)).toBe('598.28')
   })
 
   it('stores spend per account per day, and drops it with the account', async () => {
