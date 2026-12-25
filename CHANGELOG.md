@@ -43,6 +43,11 @@ Built and verified on staging; production switch-over waits for the owner.
   adjustments, handover splits, two-agency isolation, cutover dry-run/apply),
   e2e `consumption-billing.spec.ts` on its own switched agency.
 
+**Dependencies:** `npm audit fix` (lockfile only) — vite 8.3.5 → 8.4.6
+(GHSA-p4f5-76q4-ffq7, dev-server RCE), ws 8.23.4, semver 6.3.2.
+`npm audit --omit=dev` is back to 0. Five dev-only advisories in the vitest
+chain remain; fixing them needs a breaking vitest major bump.
+
 **Dollar ledger, part 2 — every client due in dollars** (`docs/USD_SWITCH.md`;
 owner decisions A–H, 2026-12-24). Client money is calculated in USD only;
 taka is shown as dollars × the client's own rate, never the other way round.
