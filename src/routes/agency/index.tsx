@@ -108,7 +108,7 @@ function AdminDashboard() {
 
       {/* Spent / approved / paid for a chosen period (replaces the three fixed
           "Today's …" tiles). */}
-      <PeriodSection audience="agency" />
+      <PeriodSection audience="agency" consumptionLive={live} />
 
       <StatStrip
         loading={isLoading}

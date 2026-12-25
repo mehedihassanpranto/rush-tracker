@@ -459,7 +459,7 @@ function ClientDetailPage() {
           )}
           {/* Spent / approved / paid for a chosen period — the same figures
               this client sees on its own dashboard. */}
-          <PeriodSection audience="agency" clientId={clientId} />
+          <PeriodSection audience="agency" clientId={clientId} consumptionLive={live} />
 
           <Card>
             <CardHeader>

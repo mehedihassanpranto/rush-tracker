@@ -165,7 +165,7 @@ function ClientDashboard() {
         ))}
 
       {/* Spent / approved / paid for a chosen period. */}
-      <PeriodSection audience="client" />
+      <PeriodSection audience="client" consumptionLive={live} />
 
       {/* Counts and ledger totals in one strip — the cards above are the
           headline figures. */}

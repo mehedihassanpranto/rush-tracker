@@ -43,7 +43,17 @@ const fmtDay = (d: string) =>
  * `clientId`, the agency sees that one client's figures — the same ones the
  * client sees (its client page, 2026-10-26).
  */
-export function PeriodSection({ audience, clientId }: { audience: 'agency' | 'client'; clientId?: string }) {
+export function PeriodSection({
+  audience,
+  clientId,
+  consumptionLive = false,
+}: {
+  audience: 'agency' | 'client'
+  clientId?: string
+  /** Consumption billing (000077): an approved limit adds ad credit — it
+   * isn't billed; spend is. */
+  consumptionLive?: boolean
+}) {
   const queryClient = useQueryClient()
   const getAgency = useServerFn(agencyPeriodTotalsFn)
   const getAgencyClient = useServerFn(agencyClientPeriodTotalsFn)
@@ -131,7 +141,13 @@ export function PeriodSection({ audience, clientId }: { audience: 'agency' | 'cl
         />
         <StatCard
           label="Limit approved"
-          hint={r && billing ? `Billed ${formatBdt(r.totals.approved_billing_bdt)}` : 'USD'}
+          hint={
+            consumptionLive
+              ? 'Ad credit added — not billed'
+              : r && billing
+                ? `Billed ${formatBdt(r.totals.approved_billing_bdt)}`
+                : 'USD'
+          }
           value={r ? formatUsd(r.totals.approved_limit_usd) : undefined}
           loading={q.isLoading}
         />
