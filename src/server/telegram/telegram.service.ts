@@ -1,6 +1,13 @@
 import { getServerEnv } from '@/lib/env/env.server'
 import { getSupabaseAdminClient } from '@/lib/supabase/admin.server'
 import { botKindFor } from '@/lib/telegram/recipients'
+import {
+  TELEGRAM_MAX_RETRIES,
+  TELEGRAM_RETRY_WINDOW_HOURS,
+  chatIsGone,
+  isRetryable,
+} from '@/lib/telegram/delivery'
+import { recordAppError } from '@/server/monitoring/monitoring.service'
 import type {
   TelegramBotKind,
   TelegramRecipient,
@@ -152,6 +159,8 @@ async function resolveRecipientIds(
   }
 }
 
+type DeliveryStatus = 'sent' | 'failed' | 'skipped_no_subscription' | 'skipped_preference_off'
+
 async function logEvent(row: {
   event_type: string
   recipient_type: TelegramRecipientType
@@ -160,35 +169,40 @@ async function logEvent(row: {
   subscription_id?: string | null
   telegram_chat_id?: string | null
   payload?: Record<string, unknown> | null
-  status: 'sent' | 'failed' | 'skipped_no_subscription' | 'skipped_preference_off'
+  status: DeliveryStatus
   telegram_response?: unknown
+  /** Kept only for a failure worth retrying (retryFailedTelegramSends). */
+  message_text?: string | null
 }) {
   try {
-    await getSupabaseAdminClient()
+    const { error } = await getSupabaseAdminClient()
       .from('notification_events')
       .insert({
         ...row,
         sent_at: row.status === 'sent' ? new Date().toISOString() : null,
       })
+    if (error) console.error('[telegram] failed to log notification event', row.event_type, error.message)
   } catch (err) {
     console.error('[telegram] failed to log notification event', row.event_type, err)
   }
 }
 
 /**
- * Deliver one message to one subscription, handling the two Telegram
- * failures that otherwise break delivery silently and forever:
+ * Deliver one message to one subscription, handling the Telegram failures
+ * that otherwise break delivery silently and forever:
  *  - a group upgraded to a supergroup gets a NEW chat id (400 +
  *    migrate_to_chat_id) — follow it, persist it, retry once;
- *  - the bot was blocked / removed from the chat (403) — deactivate the
- *    subscription so the portal shows "Not connected" instead of a chat that
- *    silently receives nothing.
+ *  - the chat is gone for good — the bot was blocked / removed (403), or the
+ *    chat was deleted / deactivated (400 "chat not found" …, chatIsGone()) —
+ *    deactivate the subscription so the portal shows "Not connected" instead
+ *    of a chat that silently receives nothing. (Before 2026-12-26 only 403
+ *    did; a deleted group failed on every event, forever.)
  */
 async function deliver(
   sub: SubscriptionRow,
   text: string,
   kind: TelegramBotKind,
-): Promise<TelegramApiResponse> {
+): Promise<{ res: TelegramApiResponse; deactivated: boolean }> {
   const admin = getSupabaseAdminClient()
   let res = await sendTelegramText(sub.telegram_chat_id, text, kind)
 
@@ -203,13 +217,33 @@ async function deliver(
     res = await sendTelegramText(newChatId, text, kind)
   }
 
-  if (!res.ok && res.error_code === 403) {
-    await admin
+  let deactivated = false
+  if (chatIsGone(res)) {
+    const { error } = await admin
       .from('telegram_subscriptions')
       .update({ is_active: false, unlinked_at: new Date().toISOString() })
       .eq('id', sub.id)
+    deactivated = !error
+    if (error) console.error('[telegram] could not deactivate a gone chat', sub.id, error.message)
   }
-  return res
+  return { res, deactivated }
+}
+
+/** One recipient chat's outcome — what notifyTelegram() returns, per chat. */
+export interface TelegramSendResult {
+  recipientId: string
+  organizationId: string | null
+  subscriptionId: string | null
+  status: DeliveryStatus
+  /** Telegram's error_code, when it gave one. */
+  errorCode: number | null
+  description: string | null
+  /** The chat was gone for good and its link was switched off. */
+  deactivated: boolean
+}
+
+export interface NotifyTelegramResult {
+  results: Array<TelegramSendResult>
 }
 
 export interface NotifyTelegramInput {
@@ -221,10 +255,17 @@ export interface NotifyTelegramInput {
   payload?: Record<string, unknown>
 }
 
-export async function notifyTelegram(input: NotifyTelegramInput): Promise<void> {
+/**
+ * Send one event to its one recipient's linked chats. Never throws: the
+ * outcome per chat comes back as `results` (and is logged to
+ * notification_events), so a caller or a test can see exactly what happened
+ * without it ever breaking the action it's attached to.
+ */
+export async function notifyTelegram(input: NotifyTelegramInput): Promise<NotifyTelegramResult> {
+  const results: Array<TelegramSendResult> = []
   try {
     const targets = await resolveRecipientIds(input.recipient)
-    if (targets.length === 0) return
+    if (targets.length === 0) return { results }
     const admin = getSupabaseAdminClient()
     const kind = botKindFor(input.recipient.type)
 
@@ -248,8 +289,10 @@ export async function notifyTelegram(input: NotifyTelegramInput): Promise<void> 
       // A linked chat with no bot token still goes through deliver(), which
       // logs it as 'failed' with "<the right env var> not configured" — the
       // exact message someone debugging an outage needs to see.
+      const outcome = { recipientId: target.recipientId, organizationId: target.organizationId }
       if (subs.length === 0) {
         await logEvent({ ...base, status: 'skipped_no_subscription' })
+        results.push({ ...outcome, subscriptionId: null, status: 'skipped_no_subscription', errorCode: null, description: null, deactivated: false })
         continue
       }
 
@@ -277,11 +320,12 @@ export async function notifyTelegram(input: NotifyTelegramInput): Promise<void> 
             telegram_chat_id: sub.telegram_chat_id,
             status: 'skipped_preference_off',
           })
+          results.push({ ...outcome, subscriptionId: sub.id, status: 'skipped_preference_off', errorCode: null, description: null, deactivated: false })
           continue
         }
-        const res = await deliver(sub, input.text, kind)
+        const { res, deactivated } = await deliver(sub, input.text, kind)
         if (!res.ok) {
-          console.error('[telegram] send failed', input.eventType, sub.id, res.description)
+          console.error('[telegram] send failed', input.eventType, sub.id, res.error_code ?? '-', res.description)
         }
         await logEvent({
           ...base,
@@ -289,10 +333,103 @@ export async function notifyTelegram(input: NotifyTelegramInput): Promise<void> 
           telegram_chat_id: sub.telegram_chat_id,
           status: res.ok ? 'sent' : 'failed',
           telegram_response: res.ok ? { ok: true } : res,
+          message_text: !res.ok && isRetryable(res) ? input.text : null,
+        })
+        results.push({
+          ...outcome,
+          subscriptionId: sub.id,
+          status: res.ok ? 'sent' : 'failed',
+          errorCode: res.ok ? null : (res.error_code ?? null),
+          description: res.ok ? null : (res.description ?? null),
+          deactivated,
         })
       }
     }
   } catch (err) {
     console.error('[telegram] notify failed', input.eventType, err)
+    await recordAppError(getSupabaseAdminClient(), { source: 'server_fn', error: err, fnName: 'notifyTelegram' })
   }
+  return { results }
+}
+
+interface FailedEventRow {
+  id: string
+  event_type: string
+  recipient_type: TelegramRecipientType
+  recipient_id: string
+  subscription_id: string | null
+  message_text: string | null
+  retry_count: number
+  telegram_response: { ok?: boolean; error_code?: number; description?: string } | null
+}
+
+/**
+ * Retry recent sends that failed for a passing reason (rate limit, Telegram
+ * 5xx, network) — run by the hourly cron. At most TELEGRAM_MAX_RETRIES tries
+ * within TELEGRAM_RETRY_WINDOW_HOURS, only to a chat that is still linked
+ * (and, for the platform chat, whose owner is still a platform admin). Each
+ * row is claimed with a compare-and-set on retry_count, so two overlapping
+ * runs never send the same message twice.
+ */
+export async function retryFailedTelegramSends(): Promise<{ attempted: number; sent: number; failed: number }> {
+  const totals = { attempted: 0, sent: 0, failed: 0 }
+  try {
+    const admin = getSupabaseAdminClient()
+    const since = new Date(Date.now() - TELEGRAM_RETRY_WINDOW_HOURS * 3600_000).toISOString()
+    const { data, error } = await admin
+      .from('notification_events')
+      .select('id, event_type, recipient_type, recipient_id, subscription_id, message_text, retry_count, telegram_response')
+      .eq('status', 'failed')
+      .not('message_text', 'is', null)
+      .not('subscription_id', 'is', null)
+      .lt('retry_count', TELEGRAM_MAX_RETRIES)
+      .gte('created_at', since)
+      .order('created_at', { ascending: true })
+      .limit(200)
+    if (error) throw new Error(error.message)
+
+    for (const row of (data ?? []) as Array<FailedEventRow>) {
+      if (row.telegram_response && !isRetryable({ ok: false, ...row.telegram_response })) continue
+
+      const { data: sub } = await admin
+        .from('telegram_subscriptions')
+        .select('id, recipient_id, telegram_chat_id, is_active')
+        .eq('id', row.subscription_id as string)
+        .maybeSingle()
+      const s = sub as (SubscriptionRow & { is_active: boolean }) | null
+      if (!s || !s.is_active) continue
+      if (row.recipient_type === 'platform_admin') {
+        const stillAdmin = (await resolveRecipientIds({ type: 'platform_admin' })).some(
+          (t) => t.recipientId === row.recipient_id,
+        )
+        if (!stillAdmin) continue
+      }
+
+      const { data: claimed } = await admin
+        .from('notification_events')
+        .update({ retry_count: row.retry_count + 1, last_retry_at: new Date().toISOString() })
+        .eq('id', row.id)
+        .eq('status', 'failed')
+        .eq('retry_count', row.retry_count)
+        .select('id')
+      if (!claimed || claimed.length === 0) continue
+
+      totals.attempted++
+      const { res } = await deliver(s, row.message_text as string, botKindFor(row.recipient_type))
+      await admin
+        .from('notification_events')
+        .update(
+          res.ok
+            ? { status: 'sent', sent_at: new Date().toISOString(), telegram_response: { ok: true }, message_text: null }
+            : { telegram_response: res, message_text: isRetryable(res) ? row.message_text : null },
+        )
+        .eq('id', row.id)
+      if (res.ok) totals.sent++
+      else totals.failed++
+    }
+  } catch (err) {
+    console.error('[telegram] retry failed', err)
+    await recordAppError(getSupabaseAdminClient(), { source: 'cron', error: err, fnName: 'retryFailedTelegramSends' })
+  }
+  return totals
 }

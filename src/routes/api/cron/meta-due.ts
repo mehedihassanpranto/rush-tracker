@@ -9,6 +9,7 @@ import {
   startCronRun,
 } from '@/server/monitoring/monitoring.service'
 import { alertCronFailure } from '@/server/monitoring/health-check.server'
+import { retryFailedTelegramSends } from '@/server/telegram/telegram.service'
 
 /**
  * The hourly Meta Due check (2026-11-29, migration 000070) — a hosting cron
@@ -18,6 +19,9 @@ import { alertCronFailure } from '@/server/monitoring/health-check.server'
  * Telegram. Kept apart from the nightly sync on purpose: that one also posts
  * the platform's spend journal and refreshes the dashboards, which must stay
  * once a day.
+ *
+ * It also retries Telegram sends that failed for a passing reason (rate
+ * limit, Telegram outage, network) — retryFailedTelegramSends(), 2026-12-26.
  */
 export const Route = createFileRoute('/api/cron/meta-due')({
   server: {
@@ -38,8 +42,12 @@ export const Route = createFileRoute('/api/cron/meta-due')({
         }
         const runId = await startCronRun(admin, 'meta-due', { trigger })
 
+        // First, and independent of Meta: a Meta outage must not hold back
+        // the Telegram retries. Never throws.
+        const telegramRetries = await retryFailedTelegramSends()
+
         try {
-          const result = await runMetaDueCheck()
+          const result = { ...(await runMetaDueCheck()), telegramRetries }
           // Every account failing means Meta (or the token) is down — the
           // nightly token check says which; one that just wasn't returned
           // (e.g. an agency without credentials) is normal.
