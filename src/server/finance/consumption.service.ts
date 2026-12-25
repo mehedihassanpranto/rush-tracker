@@ -9,6 +9,7 @@ import type {
   ConsumptionClient,
   ConsumptionStatus,
   ConsumptionTotals,
+  TransactionRow,
 } from '@/lib/finance/consumption'
 
 /**
@@ -240,4 +241,147 @@ export async function syncAccountBeforeHandover(
   }
   await syncConsumption(admin, organizationId)
   return fresh
+}
+
+// ---------------------------------------------------------------------------
+// Transaction history
+// ---------------------------------------------------------------------------
+
+export interface TransactionFilter {
+  clientId?: string
+  accountId?: string
+  type?: string
+  /** Asia/Dhaka days, inclusive. */
+  from?: string
+  to?: string
+}
+
+const TX_CHUNK = 150
+
+async function inChunks<T>(ids: Array<string>, read: (chunk: Array<string>) => Promise<Array<T>>): Promise<Array<T>> {
+  const out: Array<T> = []
+  for (let i = 0; i < ids.length; i += TX_CHUNK) out.push(...(await read(ids.slice(i, i + TX_CHUNK))))
+  return out
+}
+
+/** The newest 500 ledger rows matching the filter, scoped to the agency. */
+export async function listTransactions(
+  admin: SupabaseClient,
+  organizationId: string,
+  filter: TransactionFilter,
+): Promise<Array<TransactionRow>> {
+  let q = admin
+    .from('ledger_entries')
+    .select(
+      'id, transaction_number, created_at, type, client_id, ad_account_id, usd_amount, debit_usd, credit_usd, reference_type, reference_id, description, created_by, client:clients(client_code, name)',
+    )
+    .eq('organization_id', organizationId)
+    .order('created_at', { ascending: false })
+    .order('transaction_number', { ascending: false })
+    .limit(500)
+  if (filter.clientId) q = q.eq('client_id', filter.clientId)
+  if (filter.accountId) q = q.eq('ad_account_id', filter.accountId)
+  if (filter.type) q = q.eq('type', filter.type)
+  if (filter.from) q = q.gte('created_at', `${filter.from}T00:00:00+06:00`)
+  if (filter.to) q = q.lte('created_at', `${filter.to}T23:59:59.999+06:00`)
+  const { data, error } = await q
+  if (error) throw new Error(error.message)
+  type Raw = {
+    id: string
+    transaction_number: string
+    created_at: string
+    type: string
+    client_id: string
+    ad_account_id: string | null
+    usd_amount: Num
+    debit_usd: Num
+    credit_usd: Num
+    reference_type: string | null
+    reference_id: string | null
+    description: string | null
+    created_by: string | null
+    client: { client_code: string; name: string } | null
+  }
+  const rows = (data ?? []) as unknown as Array<Raw>
+  if (rows.length === 0) return []
+  const ids = rows.map((r) => r.id)
+
+  const refsOf = (type: string) => [
+    ...new Set(rows.filter((r) => r.reference_type === type && r.reference_id).map((r) => r.reference_id as string)),
+  ]
+  const lookup = async (table: string, col: string, keys: Array<string>) => {
+    const m = new Map<string, string>()
+    const found = await inChunks(keys, async (chunk) => {
+      const { data: d } = await admin.from(table).select(`id, ${col}`).in('id', chunk)
+      return (d ?? []) as unknown as Array<Record<string, string>>
+    })
+    for (const x of found) m.set(x.id, x[col])
+    return m
+  }
+  const accountIds = [...new Set(rows.map((r) => r.ad_account_id).filter((x): x is string => !!x))]
+  const userIds = [...new Set(rows.map((r) => r.created_by).filter((x): x is string => !!x))]
+  const [payments, requests, advances, transfers, reversedOf, accounts, users, reversers] = await Promise.all([
+    lookup('payments', 'payment_number', refsOf('PAYMENT')),
+    lookup('limit_requests', 'request_number', refsOf('LIMIT_REQUEST')),
+    lookup('advance_adjustment_requests', 'request_number', refsOf('ADVANCE_ADJUSTMENT')),
+    lookup('credit_transfers', 'transfer_number', refsOf('CREDIT_TRANSFER')),
+    lookup('ledger_entries', 'transaction_number', refsOf('LEDGER_ENTRY')),
+    lookup('ad_accounts', 'account_code', accountIds),
+    inChunks(userIds, async (chunk) => {
+      const { data: d } = await admin.from('user_profiles').select('user_id, full_name').in('user_id', chunk)
+      return (d ?? []) as Array<{ user_id: string; full_name: string | null }>
+    }),
+    inChunks(ids, async (chunk) => {
+      const [a, b] = await Promise.all([
+        admin.from('ledger_entries').select('reverses_entry_id').in('reverses_entry_id', chunk),
+        admin
+          .from('ledger_entries')
+          .select('reference_id')
+          .eq('type', 'REVERSAL')
+          .eq('reference_type', 'LEDGER_ENTRY')
+          .in('reference_id', chunk),
+      ])
+      return [
+        ...((a.data ?? []) as Array<{ reverses_entry_id: string }>).map((x) => x.reverses_entry_id),
+        ...((b.data ?? []) as Array<{ reference_id: string }>).map((x) => x.reference_id),
+      ]
+    }),
+  ])
+  const names = new Map(users.map((u) => [u.user_id, u.full_name]))
+  const reversed = new Set(reversers)
+
+  return rows.map((r) => {
+    const ref = r.reference_id
+    let reference: string | null = null
+    switch (r.reference_type) {
+      case 'PAYMENT': reference = (ref && payments.get(ref)) ?? null; break
+      case 'LIMIT_REQUEST': reference = (ref && requests.get(ref)) ?? null; break
+      case 'ADVANCE_ADJUSTMENT': reference = (ref && advances.get(ref)) ?? null; break
+      case 'CREDIT_TRANSFER': reference = (ref && transfers.get(ref)) ?? null; break
+      case 'LEDGER_ENTRY': reference = (ref && reversedOf.get(ref)) ?? null; break
+      case 'META_DAILY_SPEND': reference = ref ? `Meta spend ${ref.split(':')[1] ?? ''}`.trim() : null; break
+      case 'CUTOVER': reference = 'Switch-over'; break
+    }
+    const amount = dec(String(r.debit_usd ?? 0)).gt(0)
+      ? r.debit_usd
+      : dec(String(r.credit_usd ?? 0)).gt(0)
+        ? r.credit_usd
+        : dec(String(r.usd_amount ?? 0)).abs().toFixed(2)
+    return {
+      id: r.id,
+      transaction_number: r.transaction_number,
+      created_at: r.created_at,
+      type: r.type,
+      client_id: r.client_id,
+      client_code: r.client?.client_code ?? null,
+      client_name: r.client?.name ?? null,
+      ad_account_id: r.ad_account_id,
+      account_code: r.ad_account_id ? (accounts.get(r.ad_account_id) ?? null) : null,
+      amount_usd: money(amount),
+      reference,
+      description: r.description,
+      created_by_name: r.created_by ? (names.get(r.created_by) ?? null) : null,
+      reversed: reversed.has(r.id),
+    }
+  })
 }

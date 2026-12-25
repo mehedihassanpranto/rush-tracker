@@ -32,6 +32,8 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 
+const ANY_ACCOUNT = '__any__'
+
 /**
  * Client submits a payment with proof (spec §42, §44). It pays in TAKA; the
  * due is in dollars and the taka converts once, when the payment is approved
@@ -47,6 +49,7 @@ export function PayDialog({
   maxBdt,
   presetAmount,
   paymentRequestId,
+  accounts,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -59,6 +62,9 @@ export function PayDialog({
   maxBdt: string | null
   presetAmount?: string
   paymentRequestId?: string
+  /** Consumption billing: the client's ad accounts it may pay for. Given →
+   * an optional "Pay for" picker; none chosen = applied oldest due first. */
+  accounts?: { id: string; label: string; dueUsd: string }[]
 }) {
   const queryClient = useQueryClient()
   const submit = useServerFn(submitPaymentFn)
@@ -69,9 +75,11 @@ export function PayDialog({
   const [reference, setReference] = useState('')
   const [note, setNote] = useState('')
   const [file, setFile] = useState<File | null>(null)
+  const [accountId, setAccountId] = useState<string>(ANY_ACCOUNT)
 
   useEffect(() => {
     if (open) {
+      setAccountId(ANY_ACCOUNT)
       setAmount(presetAmount ?? '')
       setMethod('UCB')
       setReference('')
@@ -99,6 +107,8 @@ export function PayDialog({
           transaction_reference: reference || undefined,
           note: note || undefined,
           payment_request_id: paymentRequestId,
+          ad_account_id:
+            accounts && accountId !== ANY_ACCOUNT ? accountId : undefined,
           file_name: file.name,
           mime_type: file.type as (typeof ALLOWED_PROOF_MIME)[number],
           data_base64,
@@ -111,6 +121,7 @@ export function PayDialog({
       void queryClient.invalidateQueries({ queryKey: ['my-payments'] })
       void queryClient.invalidateQueries({ queryKey: ['my-payment-requests'] })
       void queryClient.invalidateQueries({ queryKey: ['client-dashboard-stats'] })
+      void queryClient.invalidateQueries({ queryKey: ['consumption'] })
       onOpenChange(false)
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : 'Failed'),
@@ -189,6 +200,28 @@ export function PayDialog({
               </Select>
             </div>
           </div>
+
+          {accounts && accounts.length > 0 && (
+            <div className="space-y-2">
+              <Label>Pay for (optional)</Label>
+              <Select value={accountId} onValueChange={setAccountId}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ANY_ACCOUNT}>
+                    Any ad account — oldest due first
+                  </SelectItem>
+                  {accounts.map((a) => (
+                    <SelectItem key={a.id} value={a.id}>
+                      {a.label}
+                      {Number(a.dueUsd) > 0 && ` — due ${formatUsd(a.dueUsd)}`}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
 
           <div className="space-y-2">
             <Label>Transaction reference (optional)</Label>

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { createFileRoute } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useServerFn } from '@tanstack/react-start'
-import { FileText, Wallet } from 'lucide-react'
+import { ArrowLeftRight, FileText, Wallet } from 'lucide-react'
 import { toast } from 'sonner'
 
 import {
@@ -16,6 +16,15 @@ import { ProofViewerDialog } from '@/components/shared/proof-viewer'
 import { PageHeader } from '@/components/shared/page-header'
 import { StatusBadge } from '@/components/shared/status-badge'
 import { PayDialog } from '@/components/client/pay-dialog'
+import { myConsumptionFn } from '@/server/finance/consumption.fns'
+import {
+  AdCreditSummary,
+  ConsumptionAccountsTable,
+  ConsumptionFinancialSummary,
+} from '@/components/shared/consumption'
+import { AdjustAdvanceDialog } from '@/components/shared/consumption-dialogs'
+import { AdvanceRequests } from '@/components/shared/advance-requests'
+import { TransactionHistory } from '@/components/shared/transaction-history'
 import { Button } from '@/components/ui/button'
 import {
   Card,
@@ -60,7 +69,9 @@ function DuePage() {
   const listPayments = useServerFn(listMyPaymentsFn)
   const getProofUrl = useServerFn(getMyPaymentProofUrlFn)
   const cancelPayment = useServerFn(cancelMyPaymentFn)
+  const getConsumption = useServerFn(myConsumptionFn)
   const [payOpen, setPayOpen] = useState(false)
+  const [advanceOpen, setAdvanceOpen] = useState(false)
   const [proofId, setProofId] = useState<string | null>(null)
 
   const { data: due, isLoading } = useQuery({
@@ -71,6 +82,17 @@ function DuePage() {
     queryKey: ['my-payments'],
     queryFn: () => listPayments(),
   })
+  // Consumption billing (000077): billed on what each ad account spends.
+  // Only fetched once getMyDueFn says the agency has switched over.
+  const live = due?.consumption_live === true
+  const { data: consumption, isLoading: consumptionLoading } = useQuery({
+    queryKey: ['consumption', 'mine'],
+    queryFn: () => getConsumption(),
+    enabled: live,
+  })
+  const buckets = consumption?.buckets ?? []
+  const accountBuckets = buckets.filter((b) => b.ad_account_id !== null)
+  const hasAdvance = accountBuckets.some((b) => Number(b.advance_usd) > 0)
 
   const cancelMutation = useMutation({
     mutationFn: (id: string) => cancelPayment({ data: { id } }),
@@ -78,6 +100,7 @@ function DuePage() {
       toast.success('Payment cancelled')
       void queryClient.invalidateQueries({ queryKey: ['my-due'] })
       void queryClient.invalidateQueries({ queryKey: ['my-payments'] })
+      void queryClient.invalidateQueries({ queryKey: ['consumption'] })
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : 'Failed'),
   })
@@ -92,6 +115,9 @@ function DuePage() {
     due != null &&
     Number(due.current_due_usd) > 0 &&
     (due.max_submit_bdt == null || Number(due.max_submit_bdt) > 0)
+  // Switched over: a payment beyond the due is kept as advance, so paying is
+  // always open.
+  const canSubmit = live || hasOutstanding
 
   return (
     <div>
@@ -99,16 +125,52 @@ function DuePage() {
         title="Due & Payments"
         description="Pay your outstanding due and track your payments."
       >
+        {canPay && live && hasAdvance && (
+          <Button variant="outline" onClick={() => setAdvanceOpen(true)}>
+            <ArrowLeftRight className="size-4" />
+            Adjust advance
+          </Button>
+        )}
         {canPay && (
-          <Button disabled={!hasOutstanding} onClick={() => setPayOpen(true)}>
+          <Button disabled={!canSubmit} onClick={() => setPayOpen(true)}>
             <Wallet className="size-4" />
-            Pay due
+            {live ? 'Make a payment' : 'Pay due'}
           </Button>
         )}
       </PageHeader>
 
       {isLoading || !due ? (
         <Skeleton className="mb-6 h-24 w-full" />
+      ) : live ? (
+        <div className="mb-6 space-y-4">
+          <AdCreditSummary
+            figures={consumption?.client}
+            loading={consumptionLoading}
+            reviewCount={consumption?.client.review_accounts ?? 0}
+          />
+          <ConsumptionFinancialSummary
+            figures={consumption?.client}
+            loading={consumptionLoading}
+            unallocatedUsd={consumption?.client.unallocated_usd}
+          />
+          {Number(due.pending_bdt) > 0 && (
+            <p className="text-sm text-muted-foreground">
+              <span className="num">{formatBdt(due.pending_bdt)}</span> awaiting
+              review — counted once approved.
+            </p>
+          )}
+          <section className="space-y-2" aria-label="Ad accounts — credit and billing">
+            <h2 className="text-sm font-medium text-muted-foreground">
+              Ad accounts — credit and billing
+            </h2>
+            <ConsumptionAccountsTable
+              buckets={buckets}
+              linkTo="client"
+              emptyText="No ad accounts yet."
+            />
+          </section>
+          <AdvanceRequests mode={{ kind: 'client', canCancel: canPay }} />
+        </div>
       ) : (
         <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
           <Card>
@@ -253,13 +315,48 @@ function DuePage() {
         </Table>
       </Card>
 
+      {live && (
+        <section className="mt-8 space-y-2" aria-label="Transactions">
+          <h2 className="text-sm font-medium text-muted-foreground">
+            Transactions
+          </h2>
+          <TransactionHistory
+            mode={{ kind: 'client' }}
+            accounts={accountBuckets.map((b) => ({
+              id: b.ad_account_id as string,
+              code: b.account_code,
+              name: b.account_name,
+            }))}
+          />
+        </section>
+      )}
+
       <PayDialog
         open={payOpen}
         onOpenChange={setPayOpen}
         owesUsd={due?.current_due_usd ?? '0'}
         rate={due?.usd_rate ?? null}
         maxBdt={due?.max_submit_bdt ?? null}
+        accounts={
+          live
+            ? accountBuckets
+                .filter((b) => b.active || Number(b.due_usd) > 0)
+                .map((b) => ({
+                  id: b.ad_account_id as string,
+                  label: [b.account_code, b.account_name].filter(Boolean).join(' · '),
+                  dueUsd: b.due_usd,
+                }))
+            : undefined
+        }
       />
+      {live && (
+        <AdjustAdvanceDialog
+          open={advanceOpen}
+          onOpenChange={setAdvanceOpen}
+          buckets={buckets}
+          mode={{ kind: 'client' }}
+        />
+      )}
       <ProofViewerDialog
         open={proofId !== null}
         onOpenChange={(o) => {

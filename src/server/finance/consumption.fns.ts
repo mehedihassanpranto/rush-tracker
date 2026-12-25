@@ -18,11 +18,13 @@ import {
   consumptionClients,
   consumptionLive,
   consumptionTotals,
+  listTransactions,
 } from '@/server/finance/consumption.service'
 import type {
   ConsumptionBucket,
   ConsumptionClient,
   ConsumptionTotals,
+  TransactionRow,
 } from '@/lib/finance/consumption'
 
 /**
@@ -498,5 +500,54 @@ export const billingAdjustmentFn = createServerFn({ method: 'POST' })
       entityId: data.client_id,
       newValues: { ledger_id: id, ...data },
       organizationId: actor.organizationId,
+    })
+  })
+
+// ---------------------------------------------------------------------------
+// Transaction history
+// ---------------------------------------------------------------------------
+
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
+const historyFilter = z.object({
+  account_id: z.uuid().optional(),
+  type: z.string().regex(/^[A-Z_]+$/).optional(),
+  from: day.optional(),
+  to: day.optional(),
+})
+
+/** The agency's transaction history, filterable by client, account, type
+ * and date range. */
+export const transactionsFn = createServerFn({ method: 'GET' })
+  .validator(historyFilter.extend({ client_id: z.uuid().optional() }))
+  .handler(async ({ data }): Promise<Array<TransactionRow>> => {
+    const actor = await requireAdmin(PERMISSIONS.LEDGER_VIEW)
+    if (data.client_id) await ownedClient(actor.organizationId, data.client_id)
+    return listTransactions(getSupabaseAdminClient(), actor.organizationId, {
+      clientId: data.client_id,
+      accountId: data.account_id,
+      type: data.type,
+      from: data.from,
+      to: data.to,
+    })
+  })
+
+/** The signed-in client's own transaction history. */
+export const myTransactionsFn = createServerFn({ method: 'GET' })
+  .validator(historyFilter)
+  .handler(async ({ data }): Promise<Array<TransactionRow>> => {
+    const { membership } = await requireClientPermission(CLIENT_PERMISSIONS.BILLING_VIEW)
+    const admin = getSupabaseAdminClient()
+    const { data: c, error } = await admin
+      .from('clients')
+      .select('organization_id')
+      .eq('id', membership.clientId)
+      .single()
+    if (error) throw new Error(error.message)
+    return listTransactions(admin, (c as { organization_id: string }).organization_id, {
+      clientId: membership.clientId,
+      accountId: data.account_id,
+      type: data.type,
+      from: data.from,
+      to: data.to,
     })
   })

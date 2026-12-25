@@ -11,6 +11,8 @@ import {
 } from '@/server/dashboard/dashboard.fns'
 import type { ClientDashboardStats } from '@/server/dashboard/dashboard.fns'
 import { myNetPayableFn } from '@/server/finance/net-due.fns'
+import { myConsumptionFn } from '@/server/finance/consumption.fns'
+import { AdCreditSummary, ConsumptionFinancialSummary } from '@/components/shared/consumption'
 import { setActiveClientFn } from '@/server/auth/portal-session.fns'
 import { formatBdt, formatUsd } from '@/lib/money/money'
 import { cn } from '@/lib/utils'
@@ -53,6 +55,7 @@ function ClientDashboard() {
   const getStats = useServerFn(clientDashboardStatsFn)
   const getSections = useServerFn(clientDashboardSectionsFn)
   const getNetPayable = useServerFn(myNetPayableFn)
+  const getConsumption = useServerFn(myConsumptionFn)
   const switchClient = useServerFn(setActiveClientFn)
 
   // A hard navigation, not router.invalidate() — every query on every
@@ -77,13 +80,23 @@ function ClientDashboard() {
     queryKey: ['client-dashboard-sections'],
     queryFn: () => getSections(),
   })
+  // Consumption billing (000077): once the agency switches over, the client
+  // is billed on what each ad account spends and these summaries replace
+  // Amount Payable and the Owes figures.
+  const { data: consumption, isLoading: consumptionLoading } = useQuery({
+    queryKey: ['consumption', 'mine'],
+    queryFn: () => getConsumption(),
+    enabled: seesBilling,
+  })
+  const live = consumption?.live === true
   // Amount Payable = Outstanding − Available Ad Credit, computed on the
   // server (net-due.fns.ts) from the ledger due and live Meta figures.
+  // Old model only.
   const { data: netPayable, isLoading: netLoading } = useQuery({
     queryKey: ['my-net-payable'],
     queryFn: () => getNetPayable(),
     retry: false,
-    enabled: seesBilling,
+    enabled: seesBilling && consumption !== undefined && !live,
   })
 
   return (
@@ -131,9 +144,25 @@ function ClientDashboard() {
         )}
       </div>
 
-      {seesBilling && (
-        <NetDueCards audience="client" figures={netPayable} loading={netLoading} />
-      )}
+      {seesBilling &&
+        (live ? (
+          <div className="space-y-4">
+            <AdCreditSummary
+              figures={consumption.client}
+              reviewCount={consumption.client.review_accounts}
+            />
+            <ConsumptionFinancialSummary
+              figures={consumption.client}
+              unallocatedUsd={consumption.client.unallocated_usd}
+            />
+          </div>
+        ) : (
+          <NetDueCards
+            audience="client"
+            figures={netPayable}
+            loading={netLoading || consumptionLoading}
+          />
+        ))}
 
       {/* Spent / approved / paid for a chosen period. */}
       <PeriodSection audience="client" />
@@ -143,7 +172,10 @@ function ClientDashboard() {
       <StatStrip
         loading={isLoading}
         stats={[
-          ...SUMMARY.filter((item) => seesBilling || !item.billing).map((item) => {
+          // Switched over: the summaries above carry every money figure.
+          ...SUMMARY.filter((item) =>
+            live ? !item.billing && !item.usd : seesBilling || !item.billing,
+          ).map((item) => {
             const raw = stats?.[item.stat] ?? undefined
             return {
               label: item.label,
@@ -156,7 +188,7 @@ function ClientDashboard() {
               to: item.to,
             }
           }),
-          ...(seesBilling
+          ...(seesBilling && !live
             ? stats?.currentDueUsd != null
               ? owesStats(stats.currentDueUsd, stats.usdRate).map((s) => ({ ...s, to: '/client/due' }))
               : [

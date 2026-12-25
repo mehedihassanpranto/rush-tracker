@@ -2,6 +2,11 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { dec } from '@/lib/money/money'
 import { UserError } from '@/lib/errors/user-error'
 import { releasePreview } from '@/server/ad-accounts/release.service'
+import {
+  consumptionClientOf,
+  consumptionClients,
+  consumptionLive,
+} from '@/server/finance/consumption.service'
 
 /**
  * Close client and Pay back (owner, 2026-12-22; migration 000074). Shared by
@@ -12,9 +17,11 @@ import { releasePreview } from '@/server/ad-accounts/release.service'
 
 export interface ClientDollarBalance {
   client: { id: string; code: string; name: string; usdRate: string; status: string }
-  /** Dollar due (client_financials_usd); below zero = the client holds a credit. */
+  /** Dollar due (client_financials_usd); below zero = the client holds a
+   * credit. On consumption billing: spend not yet paid (≥ 0). */
   dueUsd: string
-  /** What the agency owes the client (≥ 0). */
+  /** What the agency owes the client (≥ 0). On consumption billing: the
+   * advance (paid ahead of spend), which can be due at the same time. */
   creditUsd: string
   /** Ledger rows without dollars (none after the 000072 cutover). */
   unconvertedRows: number
@@ -33,6 +40,19 @@ export async function clientDollarBalance(
     .maybeSingle()
   if (error) throw new Error(error.message)
   if (!client) throw new UserError('Client not found')
+
+  const c0 = client as { id: string; client_code: string; name: string; usd_rate: string | number; status: string }
+  // Consumption billing (000077): what's owed is spend not yet paid, and what
+  // can be paid back is the advance — never unused ad credit.
+  if (await consumptionLive(admin, organizationId)) {
+    const cons = consumptionClientOf(await consumptionClients(admin, organizationId, clientId), clientId)
+    return {
+      client: { id: c0.id, code: c0.client_code, name: c0.name, usdRate: String(c0.usd_rate), status: c0.status },
+      dueUsd: cons.due_usd,
+      creditUsd: cons.advance_usd,
+      unconvertedRows: 0,
+    }
+  }
 
   const { data: fin, error: finError } = await admin.rpc('client_financials_usd', {
     p_client_id: clientId,

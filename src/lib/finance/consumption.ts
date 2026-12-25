@@ -143,3 +143,24 @@ export const CREDIT_ONLY_TYPES = new Set([
   'CREDIT_TRANSFER_IN',
   'CREDIT_ADJUSTMENT',
 ])
+
+/** One ledger row in the transaction history (listTransactions()). */
+export interface TransactionRow {
+  id: string
+  transaction_number: string
+  created_at: string
+  type: string
+  client_id: string
+  client_code: string | null
+  client_name: string | null
+  ad_account_id: string | null
+  account_code: string | null
+  /** Always positive; `type` says which way it goes. */
+  amount_usd: string
+  /** The document behind it (PAY-…, LR-…, ADV-…, a spend day, the reversed row). */
+  reference: string | null
+  description: string | null
+  created_by_name: string | null
+  /** A later row reverses this one. */
+  reversed: boolean
+}
