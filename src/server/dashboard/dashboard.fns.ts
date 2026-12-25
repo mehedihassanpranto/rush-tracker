@@ -6,6 +6,11 @@ import {
 } from '@/server/ad-accounts/scope.server'
 import { requireAdmin, requireClientMembership } from '@/server/auth/guards.server'
 import { clientDollarFinancials, organizationDollarDues } from '@/server/clients/dollar-dues.service'
+import {
+  consumptionClientOf,
+  consumptionClients,
+  consumptionLive,
+} from '@/server/finance/consumption.service'
 import { bdtAtClientRates, sumUsd } from '@/lib/money/currency'
 import { dec } from '@/lib/money/money'
 import { PERMISSIONS } from '@/lib/permissions/permissions'
@@ -184,6 +189,8 @@ export const adminDashboardSectionsFn = createServerFn({ method: 'GET' }).handle
       recentApprovals,
       recentPayments,
       activity,
+      live,
+      consumption,
     ] = await Promise.all([
       admin
         .from('limit_requests')
@@ -220,7 +227,17 @@ export const adminDashboardSectionsFn = createServerFn({ method: 'GET' }).handle
         .eq('organization_id', orgId)
         .order('created_at', { ascending: false })
         .limit(10),
+      consumptionLive(admin, orgId),
+      consumptionClients(admin, orgId),
     ])
+    // Consumption billing (000077): once switched over, "highest due" is
+    // what each client's ad accounts spent and it hasn't paid.
+    const dues = live
+      ? topDue.map((d) => ({
+          ...d,
+          current_due_usd: consumptionClientOf(consumption, d.client_id).due_usd,
+        }))
+      : topDue
 
     // Resolve actor names for the activity feed.
     const activityRows = (activity.data ?? []) as Array<{
@@ -254,7 +271,7 @@ export const adminDashboardSectionsFn = createServerFn({ method: 'GET' }).handle
       pendingPayments: (pendingPay.data ??
         []) as unknown as Array<PaymentWithClient>,
       // The five owing the most dollars.
-      topDueClients: topDue
+      topDueClients: dues
         .filter((d) => dec(d.current_due_usd).gt(0))
         .sort((a, b) => dec(b.current_due_usd).cmp(dec(a.current_due_usd)))
         .slice(0, 5)

@@ -5,6 +5,11 @@ import { getSupabaseAdminClient } from '@/lib/supabase/admin.server'
 import { requirePlatformAdmin } from '@/server/auth/guards.server'
 import { writeAudit } from '@/server/audit/audit.service'
 import { organizationDollarDues } from '@/server/clients/dollar-dues.service'
+import {
+  consumptionClients,
+  consumptionLive,
+} from '@/server/finance/consumption.service'
+import type { ConsumptionClient } from '@/lib/finance/consumption'
 import { assertPlanAllows } from '@/server/subscription/plan-limits.service'
 import { DEPLOYMENT_ORGANIZATION_ID } from '@/lib/organizations/deployment-org'
 import { dhakaDate } from '@/lib/dashboard/periods'
@@ -802,7 +807,11 @@ export interface AgencySupportData {
     /** Gross due minus unused ad credit, from saved Meta snapshots only —
      * this view never calls Meta (net-due.service.ts). */
     net: NetDueFigures | null
+    /** Consumption billing (000077), once the agency is switched over. */
+    consumption: ConsumptionClient | null
   }>
+  /** The agency bills on consumption (organizations.consumption_since). */
+  consumptionLive: boolean
   adAccounts: Array<{
     id: string
     account_code: string
@@ -818,6 +827,8 @@ export interface AgencySupportData {
     type: string
     debit_usd: string
     credit_usd: string
+    /** Ad credit moved (credit-only types carry no debit/credit). */
+    usd_amount: string | null
     description: string | null
     client_name: string | null
   }>
@@ -850,7 +861,7 @@ export const getAgencySupportDataFn = createServerFn({ method: 'GET' })
       },
     })
 
-    const [clientsRes, accountsRes, ledgerRes, duesRes] = await Promise.all([
+    const [clientsRes, accountsRes, ledgerRes, duesRes, live, consumption] = await Promise.all([
       admin
         .from('clients')
         .select('id, client_code, name, status')
@@ -865,12 +876,14 @@ export const getAgencySupportDataFn = createServerFn({ method: 'GET' })
       admin
         .from('ledger_entries')
         .select(
-          'id, transaction_number, created_at, type, debit_usd, credit_usd, description, client_id',
+          'id, transaction_number, created_at, type, debit_usd, credit_usd, usd_amount, description, client_id',
         )
         .eq('organization_id', data.id)
         .order('created_at', { ascending: false })
         .limit(100),
       organizationDollarDues(admin, data.id),
+      consumptionLive(admin, data.id),
+      consumptionClients(admin, data.id),
     ])
 
     const grantedIds = (accountsRes.data ?? []).map(
@@ -897,19 +910,21 @@ export const getAgencySupportDataFn = createServerFn({ method: 'GET' })
       status: string
     }>
     const nameByClient = new Map(clientRows.map((c) => [c.id, c.name]))
-    const netByClient = await netDueForClients(
-      admin,
-      await organizationClientDues(admin, data.id),
-      { live: false },
-    )
+    const netByClient = live
+      ? new Map<string, NetDueFigures>()
+      : await netDueForClients(admin, await organizationClientDues(admin, data.id), {
+          live: false,
+        })
 
     return {
       organization,
+      consumptionLive: live,
       clients: clientRows.map((c) => ({
         ...c,
         current_due_usd: dueByClient.get(c.id)?.current_due_usd ?? '0.00',
         usd_rate: dueByClient.get(c.id)?.usd_rate ?? null,
         net: netByClient.get(c.id) ?? null,
+        consumption: live ? (consumption.get(c.id) ?? null) : null,
       })),
       adAccounts: (accounts ?? []) as AgencySupportData['adAccounts'],
       ledger: (
@@ -925,6 +940,7 @@ export const getAgencySupportDataFn = createServerFn({ method: 'GET' })
         type: l.type,
         debit_usd: String(l.debit_usd),
         credit_usd: String(l.credit_usd),
+        usd_amount: l.usd_amount == null ? null : String(l.usd_amount),
         description: l.description,
         client_name: nameByClient.get(l.client_id) ?? null,
       })),

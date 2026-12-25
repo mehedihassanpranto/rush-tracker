@@ -14,6 +14,8 @@ import { StatStrip } from '@/components/shared/stat-strip'
 import { OwesStacked } from '@/components/shared/owes'
 import { NetDueCards } from '@/components/shared/net-due-cards'
 import { agencyNetReceivableFn } from '@/server/finance/net-due.fns'
+import { agencyConsumptionFn } from '@/server/finance/consumption.fns'
+import { AdCreditSummary, ConsumptionFinancialSummary } from '@/components/shared/consumption'
 import { PeriodSection } from '@/components/dashboard/period-section'
 import {
   EmptyState,
@@ -58,11 +60,20 @@ function AdminDashboard() {
   // Gross Receivable (the former "Total Outstanding Due"), the unused balance
   // on every client's active ad accounts, and the net still to collect —
   // computed on the server from the ledger and live Meta figures.
+  // Old model only — consumption billing (000077) replaces it after the
+  // switch-over with credit and billing totals.
+  const getConsumption = useServerFn(agencyConsumptionFn)
+  const { data: consumption, isLoading: consumptionLoading } = useQuery({
+    queryKey: ['consumption', 'agency', 'dashboard'],
+    queryFn: () => getConsumption({ data: { view: 'dashboard' } }),
+  })
+  const live = consumption?.live === true
   const getNetReceivable = useServerFn(agencyNetReceivableFn)
   const { data: net, isLoading: netLoading } = useQuery({
     queryKey: ['agency-net-receivable', 'dashboard'],
     queryFn: () => getNetReceivable({ data: { view: 'dashboard' } }),
     retry: false,
+    enabled: consumption !== undefined && !live,
   })
 
   return (
@@ -74,7 +85,26 @@ function AdminDashboard() {
         </p>
       </div>
 
-      <NetDueCards audience="agency" figures={net?.totals} loading={netLoading} />
+      {live ? (
+        <div className="space-y-4">
+          <AdCreditSummary
+            figures={consumption.totals}
+            reviewCount={consumption.totals.review_accounts}
+          />
+          <ConsumptionFinancialSummary
+            figures={consumption.totals}
+            dueHint={`${consumption.totals.clients_owing} client${
+              consumption.totals.clients_owing === 1 ? '' : 's'
+            } owing`}
+          />
+        </div>
+      ) : (
+        <NetDueCards
+          audience="agency"
+          figures={net?.totals}
+          loading={netLoading || consumptionLoading}
+        />
+      )}
 
       {/* Spent / approved / paid for a chosen period (replaces the three fixed
           "Today's …" tiles). */}

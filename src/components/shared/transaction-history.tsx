@@ -61,11 +61,14 @@ function fmtDate(value: string): string {
 export function TransactionHistory({
   mode,
   accounts,
+  clients,
   reverse,
 }: {
   mode: { kind: 'agency'; clientId?: string; showClient?: boolean } | { kind: 'client' }
   /** Accounts offered in the account filter. */
   accounts: Array<{ id: string; code: string | null; name: string | null }>
+  /** Agency-wide view: clients offered in a client filter. */
+  clients?: Array<{ id: string; code: string; name: string }>
   /** Agency only: who may reverse what (the database enforces the same). */
   reverse?: { allowed: boolean; isOwner: boolean }
 }) {
@@ -73,6 +76,7 @@ export function TransactionHistory({
   const listMine = useServerFn(myTransactionsFn)
   const [type, setType] = useState(ALL)
   const [account, setAccount] = useState(ALL)
+  const [client, setClient] = useState(ALL)
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [target, setTarget] = useState<TransactionRow | null>(null)
@@ -83,13 +87,16 @@ export function TransactionHistory({
     from: from || undefined,
     to: to || undefined,
   }
+  const clientId =
+    mode.kind === 'agency' ? (mode.clientId ?? (client === ALL ? undefined : client)) : undefined
   const { data, isLoading } = useQuery({
-    queryKey: ['transactions', mode.kind, mode.kind === 'agency' ? (mode.clientId ?? null) : null, filter],
+    queryKey: ['transactions', mode.kind, clientId ?? null, filter],
     queryFn: () =>
       mode.kind === 'agency'
-        ? listAgency({ data: { ...filter, client_id: mode.clientId } })
+        ? listAgency({ data: { ...filter, client_id: clientId } })
         : listMine({ data: filter }),
   })
+  const clientFilter = mode.kind === 'agency' && !mode.clientId && !!clients
   const showClient = mode.kind === 'agency' && !!mode.showClient
   const canReverseRow = (r: TransactionRow) =>
     !!reverse?.allowed &&
@@ -101,7 +108,23 @@ export function TransactionHistory({
 
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className={`grid grid-cols-2 gap-3 ${clientFilter ? 'sm:grid-cols-3 lg:grid-cols-5' : 'sm:grid-cols-4'}`}>
+        {clientFilter && (
+          <div className="grid gap-1.5">
+            <Label htmlFor="tx-client" className="text-xs text-muted-foreground">Client</Label>
+            <Select value={client} onValueChange={setClient}>
+              <SelectTrigger id="tx-client" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL}>All clients</SelectItem>
+                {clients!.map((c) => (
+                  <SelectItem key={c.id} value={c.id}>{`${c.code} ${c.name}`}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        )}
         <div className="grid gap-1.5">
           <Label htmlFor="tx-type" className="text-xs text-muted-foreground">Type</Label>
           <Select value={type} onValueChange={setType}>

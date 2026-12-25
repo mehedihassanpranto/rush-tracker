@@ -4,6 +4,12 @@ import { useServerFn } from '@tanstack/react-start'
 import { BookText } from 'lucide-react'
 
 import { listLedgerFn } from '@/server/ledger/ledger.fns'
+import { agencyConsumptionModeFn } from '@/server/finance/consumption.fns'
+import { listClientsFn } from '@/server/clients/client.fns'
+import { listAdAccountsFn } from '@/server/ad-accounts/ad-account.fns'
+import { hasPermission } from '@/lib/auth/types'
+import { PERMISSIONS } from '@/lib/permissions/permissions'
+import { TransactionHistory } from '@/components/shared/transaction-history'
 import { formatBdt, formatUsd } from '@/lib/money/money'
 import { PageHeader } from '@/components/shared/page-header'
 import { StatusBadge } from '@/components/shared/status-badge'
@@ -31,11 +37,61 @@ function fmtDate(value: string): string {
 }
 
 function LedgerPage() {
+  const { user } = Route.useRouteContext()
   const listLedger = useServerFn(listLedgerFn)
-  const { data: entries, isLoading } = useQuery({
+  const getMode = useServerFn(agencyConsumptionModeFn)
+  const listClients = useServerFn(listClientsFn)
+  const listAccounts = useServerFn(listAdAccountsFn)
+  // Consumption billing (000077): after the switch-over the ledger is the
+  // filterable transaction history (credit, spend, payments, advance).
+  const { data: mode } = useQuery({
+    queryKey: ['consumption', 'mode'],
+    queryFn: () => getMode(),
+  })
+  const live = mode?.live === true
+  const { data: entries, isLoading: ledgerLoading } = useQuery({
     queryKey: ['ledger'],
     queryFn: () => listLedger(),
+    enabled: mode !== undefined && !live,
   })
+  // Filter options — best-effort: a role without these pages just gets
+  // fewer filters.
+  const { data: clients } = useQuery({
+    queryKey: ['clients'],
+    queryFn: () => listClients(),
+    enabled: live && hasPermission(user, PERMISSIONS.CLIENTS_VIEW),
+    retry: false,
+    throwOnError: false,
+  })
+  const { data: accounts } = useQuery({
+    queryKey: ['ad-accounts'],
+    queryFn: () => listAccounts(),
+    enabled: live && hasPermission(user, PERMISSIONS.AD_ACCOUNTS_VIEW),
+    retry: false,
+    throwOnError: false,
+  })
+
+  const isLoading = ledgerLoading || mode === undefined
+
+  if (live) {
+    return (
+      <div>
+        <PageHeader
+          title="Ledger"
+          description="Every credit, spend, payment and advance movement across clients (newest first)."
+        />
+        <TransactionHistory
+          mode={{ kind: 'agency', showClient: true }}
+          clients={(clients ?? []).map((c) => ({ id: c.id, code: c.client_code, name: c.name }))}
+          accounts={(accounts ?? []).map((a) => ({ id: a.id, code: a.account_code, name: a.name }))}
+          reverse={{
+            allowed: hasPermission(user, PERMISSIONS.ADJUSTMENTS_CREATE),
+            isOwner: user?.role === 'SUPER_ADMIN',
+          }}
+        />
+      </div>
+    )
+  }
 
   return (
     <div>

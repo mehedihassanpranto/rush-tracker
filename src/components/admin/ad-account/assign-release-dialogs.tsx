@@ -41,6 +41,9 @@ function invalidateAccount(
   void queryClient.invalidateQueries({ queryKey: ['ad-account', accountId] })
   void queryClient.invalidateQueries({ queryKey: ['assignment-history', accountId] })
   void queryClient.invalidateQueries({ queryKey: ['clients'] })
+  // Assign/transfer/release post credit rows (consumption billing, 000077).
+  void queryClient.invalidateQueries({ queryKey: ['consumption'] })
+  void queryClient.invalidateQueries({ queryKey: ['transactions'] })
 }
 
 /** Assign this (available) account to a chosen client — spec §15. */
@@ -193,7 +196,11 @@ export function ReleaseDialog({
     retry: false,
   })
 
-  const unused = preview?.unusedUsd != null ? dec(preview.unusedUsd) : null
+  // Consumption billing (000077): the client pays for what the account spent,
+  // so releasing just takes back the remaining credit — no refund choice.
+  const live = preview?.consumptionLive === true
+  const bucket = preview?.consumption ?? null
+  const unused = !live && preview?.unusedUsd != null ? dec(preview.unusedUsd) : null
   const hasUnused = unused != null && unused.gte(0.01)
   const over = preview?.overLimitUsd != null ? dec(preview.overLimitUsd) : null
   const clientName = preview?.client?.name ?? 'the client'
@@ -276,6 +283,34 @@ export function ReleaseDialog({
               <p className="text-danger">
                 {previewError instanceof Error ? previewError.message : "Couldn't load the account"}
               </p>
+            ) : preview && live ? (
+              <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1">
+                <dt className="text-muted-foreground">Credit assigned</dt>
+                <dd className="num text-right">{formatUsd(bucket?.assigned_usd ?? '0')}</dd>
+                <dt className="text-muted-foreground">Credit consumed</dt>
+                <dd className="num text-right">{formatUsd(bucket?.consumed_usd ?? '0')}</dd>
+                <dt className="font-medium">Remaining credit — taken back</dt>
+                <dd className="num text-right font-medium">
+                  {formatUsd(
+                    dec(bucket?.remaining_usd ?? 0).gt(0) ? (bucket?.remaining_usd ?? '0') : '0',
+                  )}
+                </dd>
+                <dt className="text-muted-foreground">Outstanding due on this account</dt>
+                <dd className="num text-right">
+                  {formatUsd(bucket?.due_usd ?? '0')}
+                  {bucket?.due_bdt != null && dec(bucket.due_usd).gt(0) && (
+                    <span className="block text-xs text-muted-foreground">
+                      ≈ {formatBdt(bucket.due_bdt)}
+                    </span>
+                  )}
+                </dd>
+                {bucket && dec(bucket.advance_usd).gt(0) && (
+                  <>
+                    <dt className="text-muted-foreground">Advance on this account</dt>
+                    <dd className="num text-right">{formatUsd(bucket.advance_usd)}</dd>
+                  </>
+                )}
+              </dl>
             ) : preview ? (
               <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1">
                 <dt className="text-muted-foreground">Billed limit</dt>
@@ -311,20 +346,47 @@ export function ReleaseDialog({
             ) : null}
           </div>
 
-          {preview && !preview.meta.ok && (
+          {preview && live && (
+            <div className="space-y-2 text-sm text-muted-foreground">
+              <p>
+                Today&apos;s spend is read from Meta first, so {clientName} is billed for
+                everything spent up to the release. The due and any advance stay with{' '}
+                {clientName}; the remaining credit leaves with the account.
+              </p>
+              {bucket && dec(bucket.remaining_usd).gt(0) && !moveDisabledReason && (
+                <p>
+                  Want the remaining credit on another of {clientName}&apos;s accounts
+                  instead?{' '}
+                  <button
+                    type="button"
+                    className="font-medium text-primary underline-offset-4 hover:underline"
+                    onClick={() => {
+                      onOpenChange(false)
+                      onMoveCredit?.()
+                    }}
+                  >
+                    Move credit first
+                  </button>
+                  .
+                </p>
+              )}
+            </div>
+          )}
+
+          {preview && !live && !preview.meta.ok && (
             <p className="text-sm text-muted-foreground">
               {preview.meta.reason}, so the unused balance can&apos;t be worked out. The
               account will be released without settling it.
             </p>
           )}
-          {preview?.meta.ok && unused == null && preview.refundBlocked && (
+          {!live && preview?.meta.ok && unused == null && preview.refundBlocked && (
             <p className="text-sm text-muted-foreground">
               {preview.refundBlocked}, so the unused balance can&apos;t be worked out. The
               account will be released without settling it.
             </p>
           )}
 
-          {over != null && over.gte(0.01) && (
+          {!live && over != null && over.gte(0.01) && (
             <p className="rounded-md border border-danger/40 bg-danger-bg p-3 text-sm text-danger" role="alert">
               {clientName} spent {formatUsd(over.toFixed(2))} past the billed limit. That
               isn&apos;t billed yet, and releasing won&apos;t bill it — raise the limit or post

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useServerFn } from '@tanstack/react-start'
+import { clientConsumptionFn } from '@/server/finance/consumption.fns'
 import { Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -41,6 +42,7 @@ export function RequestPaymentDialog({
   const queryClient = useQueryClient()
   const listClients = useServerFn(listActiveClientsFn)
   const getFinancials = useServerFn(clientFinancialsFn)
+  const getConsumption = useServerFn(clientConsumptionFn)
   const createRequest = useServerFn(createPaymentRequestFn)
 
   const [clientId, setClientId] = useState(fixedClientId ?? '')
@@ -74,7 +76,16 @@ export function RequestPaymentDialog({
   const cents = /^\d+(\.\d{1,2})?$/.test(amount)
   const valid =
     clientId !== '' && cents && amountNum > 0 && rate != null
-  const owes = financials && Number(financials.current_due_usd) > 0 ? financials.current_due_usd : null
+  // Consumption billing (000077): "Full due" is the spend not yet paid.
+  const { data: consumption } = useQuery({
+    queryKey: ['consumption', 'client', clientId],
+    queryFn: () => getConsumption({ data: { client_id: clientId } }),
+    enabled: open && clientId !== '',
+    retry: false,
+    throwOnError: false,
+  })
+  const dueUsd = consumption?.live ? consumption.client.due_usd : financials?.current_due_usd
+  const owes = dueUsd != null && Number(dueUsd) > 0 ? dueUsd : null
 
   const mutation = useMutation({
     mutationFn: () =>

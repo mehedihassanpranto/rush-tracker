@@ -12,6 +12,14 @@ import {
   rejectPaymentFn,
 } from '@/server/payments/payment.fns'
 import { formatBdt, formatUsd } from '@/lib/money/money'
+import { clientConsumptionFn } from '@/server/finance/consumption.fns'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { convertForeignPaymentToUsdAtEntry, formatRate, usableRate } from '@/lib/money/currency'
 import { hasPermission } from '@/lib/auth/types'
 import { PERMISSIONS } from '@/lib/permissions/permissions'
@@ -32,6 +40,8 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Skeleton } from '@/components/ui/skeleton'
+
+const ANY_ACCOUNT = '__any__'
 
 export const Route = createFileRoute('/agency/payments/$paymentId')({
   component: PaymentDetailPage,
@@ -55,6 +65,7 @@ function PaymentDetailPage() {
   const getProofUrl = useServerFn(getPaymentProofUrlFn)
   const approve = useServerFn(approvePaymentFn)
   const reject = useServerFn(rejectPaymentFn)
+  const getConsumption = useServerFn(clientConsumptionFn)
 
   const [note, setNote] = useState('')
   const [rejectOpen, setRejectOpen] = useState(false)
@@ -69,6 +80,22 @@ function PaymentDetailPage() {
     queryKey: ['payment', paymentId],
     queryFn: () => getDetail({ data: { id: paymentId } }),
   })
+  // Consumption billing (000077): a payment can be applied to one ad account;
+  // none = oldest due first. Only offered while it's pending.
+  const { data: consumption } = useQuery({
+    queryKey: ['consumption', 'client', payment?.client_id],
+    queryFn: () => getConsumption({ data: { client_id: payment!.client_id } }),
+    enabled: payment?.status === 'PENDING' && canApprove,
+    retry: false,
+    throwOnError: false,
+  })
+  const live = consumption?.live === true
+  const payAccounts = (consumption?.buckets ?? []).filter(
+    (b) => b.ad_account_id && (b.active || Number(b.due_usd) > 0),
+  )
+  // undefined = untouched: keep what the client chose.
+  const [accountDraft, setAccountDraft] = useState<string | undefined>(undefined)
+  const accountValue = accountDraft ?? payment?.ad_account_id ?? ANY_ACCOUNT
 
   // Every pending payment can be corrected before approval, whatever the
   // client's segment (owner, 2026-12-24). The payments a prepaid top-up
@@ -91,6 +118,8 @@ function PaymentDetailPage() {
     void queryClient.invalidateQueries({ queryKey: ['payment', paymentId] })
     void queryClient.invalidateQueries({ queryKey: ['payments'] })
     void queryClient.invalidateQueries({ queryKey: ['admin-dashboard-stats'] })
+    void queryClient.invalidateQueries({ queryKey: ['consumption'] })
+    void queryClient.invalidateQueries({ queryKey: ['transactions'] })
   }
 
   const approveMutation = useMutation({
@@ -101,6 +130,9 @@ function PaymentDetailPage() {
           admin_note: note || undefined,
           amount_bdt: approveAmount,
           usd_rate: rate == null ? undefined : Number(rate),
+          ...(live && accountDraft !== undefined
+            ? { ad_account_id: accountDraft === ANY_ACCOUNT ? null : accountDraft }
+            : {}),
         },
       }),
     onSuccess: () => {
@@ -282,6 +314,29 @@ function PaymentDetailPage() {
                   The dollars it credits are fixed when you approve.
                 </p>
               </div>
+              {live && payAccounts.length > 0 && (
+                <div className="space-y-2">
+                  <Label>Apply to</Label>
+                  <Select value={accountValue} onValueChange={setAccountDraft}>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={ANY_ACCOUNT}>Any ad account — oldest due first</SelectItem>
+                      {payAccounts.map((b) => (
+                        <SelectItem key={b.ad_account_id} value={b.ad_account_id as string}>
+                          {[b.account_code, b.account_name].filter(Boolean).join(' · ')}
+                          {Number(b.due_usd) > 0 && ` — due ${formatUsd(b.due_usd)}`}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-xs text-muted-foreground">
+                    {payment.ad_account_id ? 'The client chose this account.' : 'The client didn’t pick an account.'}{' '}
+                    Anything beyond that account&apos;s due stays as its advance.
+                  </p>
+                </div>
+              )}
               <div className="space-y-2">
                 <Label>Admin note (optional)</Label>
                 <Textarea

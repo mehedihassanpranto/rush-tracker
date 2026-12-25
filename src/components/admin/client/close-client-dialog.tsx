@@ -87,7 +87,10 @@ export function CloseClientDialog({
         chargeOver,
       })
     : null
-  const paybackDue = summary?.paybackUsd ?? '0.00'
+  // Consumption billing (000077): nothing to settle per account; what can be
+  // paid back is the advance, and a due can stand next to it.
+  const live = preview?.consumptionLive === true
+  const paybackDue = live ? (preview?.creditUsd ?? '0.00') : (summary?.paybackUsd ?? '0.00')
   const owesClient = dec(paybackDue).gt(0)
   const clientRate = preview && dec(preview.client.usdRate).gt(0) ? String(Number(preview.client.usdRate)) : ''
 
@@ -160,8 +163,10 @@ export function CloseClientDialog({
         <DialogHeader>
           <DialogTitle>Close {clientName}</DialogTitle>
           <DialogDescription>
-            Releases every ad account, settles what&apos;s left on them, and records
-            what you pay back — all in one step.
+            {live
+              ? 'Bills spend up to now, releases every ad account, and records what you pay back — all in one step.'
+              : <>Releases every ad account, settles what&apos;s left on them, and records
+            what you pay back — all in one step.</>}
           </DialogDescription>
         </DialogHeader>
 
@@ -193,10 +198,10 @@ export function CloseClientDialog({
                   <TableHeader>
                     <TableRow>
                       <TableHead>Account</TableHead>
-                      <TableHead className="text-right">Billed limit</TableHead>
-                      <TableHead className="text-right">Spent</TableHead>
-                      <TableHead className="text-right">Unused</TableHead>
-                      <TableHead className="text-right">Over limit</TableHead>
+                      <TableHead className="text-right">{live ? 'Credit assigned' : 'Billed limit'}</TableHead>
+                      <TableHead className="text-right">{live ? 'Consumed' : 'Spent'}</TableHead>
+                      {!live && <TableHead className="text-right">Unused</TableHead>}
+                      {!live && <TableHead className="text-right">Over limit</TableHead>}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -209,12 +214,14 @@ export function CloseClientDialog({
                         </TableCell>
                         <TableCell className="num text-right">{formatUsd(a.limitUsd)}</TableCell>
                         <TableCell className="num text-right">{usd(a.spentUsd)}</TableCell>
-                        <TableCell className="num text-right">{usd(a.unusedUsd)}</TableCell>
-                        <TableCell
-                          className={`num text-right ${a.overUsd && dec(a.overUsd).gt(0) ? 'text-danger' : ''}`}
-                        >
-                          {usd(a.overUsd)}
-                        </TableCell>
+                        {!live && <TableCell className="num text-right">{usd(a.unusedUsd)}</TableCell>}
+                        {!live && (
+                          <TableCell
+                            className={`num text-right ${a.overUsd && dec(a.overUsd).gt(0) ? 'text-danger' : ''}`}
+                          >
+                            {usd(a.overUsd)}
+                          </TableCell>
+                        )}
                       </TableRow>
                     ))}
                   </TableBody>
@@ -226,7 +233,40 @@ export function CloseClientDialog({
               </p>
             )}
 
-            {summary && (
+            {live && (
+              <dl className="divide-y rounded-md border text-sm" data-testid="close-summary">
+                <div className="flex justify-between gap-3 px-3 py-2">
+                  <dt>Outstanding due</dt>
+                  <dd className="num text-right">
+                    {formatUsd(preview.dueUsd)}
+                    {clientRate && dec(preview.dueUsd).gt(0) && (
+                      <span className="block text-xs text-muted-foreground">
+                        = {formatBdtOf(preview.dueUsd, clientRate)} at ৳{clientRate}
+                      </span>
+                    )}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-3 bg-muted/50 px-3 py-2 font-semibold">
+                  <dt>{owesClient ? `Advance — you pay ${clientName} back` : 'Advance'}</dt>
+                  <dd className="num text-right">
+                    {formatUsd(preview.creditUsd)}
+                    {clientRate && owesClient && (
+                      <span className="block text-xs font-normal text-muted-foreground">
+                        = {formatBdtOf(preview.creditUsd, clientRate)} at ৳{clientRate}
+                      </span>
+                    )}
+                  </dd>
+                </div>
+              </dl>
+            )}
+            {live && owesClient && dec(preview.dueUsd).gt(0) && (
+              <p className="text-xs text-muted-foreground">
+                {clientName} has both a due and an advance (on different ad accounts). To settle
+                one against the other, use Adjust advance before closing.
+              </p>
+            )}
+
+            {summary && !live && (
               <dl className="divide-y rounded-md border text-sm" data-testid="close-summary">
                 <div className="flex justify-between gap-3 px-3 py-2">
                   <dt>{dec(summary.dueUsd).lt(0) ? 'Credit they hold now' : 'They owe now'}</dt>
@@ -274,7 +314,7 @@ export function CloseClientDialog({
               </dl>
             )}
 
-            {!chargeOver && summary && dec(summary.overUsd).gt(0) && (
+            {!live && !chargeOver && summary && dec(summary.overUsd).gt(0) && (
               <p className="text-xs text-muted-foreground">
                 Not charged: the {formatUsd(summary.overUsd)} stays on those accounts, and whoever gets them
                 next starts past their limit.

@@ -55,6 +55,22 @@ interface BucketRow {
   needs_review: boolean
 }
 
+/** A Supabase read stops at 1,000 rows with no error (max_rows) — set-
+ * returning RPCs included. Reads every page of an ordered RPC. */
+const PAGE = 1000
+async function pagedRpc<T>(
+  read: (from: number, to: number) => PromiseLike<{ data: unknown; error: { message: string } | null }>,
+): Promise<Array<T>> {
+  const out: Array<T> = []
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await read(from, from + PAGE - 1)
+    if (error) throw new Error(error.message)
+    const page = (data ?? []) as Array<T>
+    out.push(...page)
+    if (page.length < PAGE) return out
+  }
+}
+
 /** Per-account buckets (plus each client's unallocated bucket), with the
  * account code and whether the client holds the account now. */
 export async function consumptionBuckets(
@@ -62,32 +78,38 @@ export async function consumptionBuckets(
   organizationId: string,
   clientId?: string,
 ): Promise<Array<ConsumptionBucket>> {
-  const { data, error } = await admin.rpc('consumption_balances', {
-    p_organization_id: organizationId,
-    p_client_id: clientId ?? null,
-  })
-  if (error) throw new Error(error.message)
-  const rows = (data ?? []) as Array<BucketRow>
+  const rows = await pagedRpc<BucketRow>((from, to) =>
+    admin
+      .rpc('consumption_balances', {
+        p_organization_id: organizationId,
+        p_client_id: clientId ?? null,
+      })
+      .order('client_id')
+      .order('ad_account_id', { nullsFirst: true })
+      .range(from, to),
+  )
   const accountIds = [...new Set(rows.map((r) => r.ad_account_id).filter((x): x is string => !!x))]
   const accounts = new Map<string, { account_code: string; name: string }>()
   const active = new Set<string>()
   if (accountIds.length) {
     const [acc, asg] = await Promise.all([
-      admin.from('ad_accounts').select('id, account_code, name').in('id', accountIds),
-      admin
-        .from('ad_account_assignments')
-        .select('client_id, ad_account_id')
-        .eq('status', 'ACTIVE')
-        .in('ad_account_id', accountIds),
+      inChunks(accountIds, async (chunk) => {
+        const r = await admin.from('ad_accounts').select('id, account_code, name').in('id', chunk)
+        if (r.error) throw new Error(r.error.message)
+        return (r.data ?? []) as Array<{ id: string; account_code: string; name: string }>
+      }),
+      inChunks(accountIds, async (chunk) => {
+        const r = await admin
+          .from('ad_account_assignments')
+          .select('client_id, ad_account_id')
+          .eq('status', 'ACTIVE')
+          .in('ad_account_id', chunk)
+        if (r.error) throw new Error(r.error.message)
+        return (r.data ?? []) as Array<{ client_id: string; ad_account_id: string }>
+      }),
     ])
-    if (acc.error) throw new Error(acc.error.message)
-    if (asg.error) throw new Error(asg.error.message)
-    for (const a of (acc.data ?? []) as Array<{ id: string; account_code: string; name: string }>) {
-      accounts.set(a.id, a)
-    }
-    for (const x of (asg.data ?? []) as Array<{ client_id: string; ad_account_id: string }>) {
-      active.add(`${x.client_id}:${x.ad_account_id}`)
-    }
+    for (const a of acc) accounts.set(a.id, a)
+    for (const x of asg) active.add(`${x.client_id}:${x.ad_account_id}`)
   }
   return rows
     .map((r) => ({
@@ -157,12 +179,16 @@ export async function consumptionClients(
   organizationId: string,
   clientId?: string,
 ): Promise<Map<string, ConsumptionClient>> {
-  const { data, error } = await admin.rpc('consumption_client_balances', {
-    p_organization_id: organizationId,
-    p_client_id: clientId ?? null,
-  })
-  if (error) throw new Error(error.message)
-  return new Map(((data ?? []) as Array<ClientRow>).map((r) => [r.client_id, toClient(r)]))
+  const rows = await pagedRpc<ClientRow>((from, to) =>
+    admin
+      .rpc('consumption_client_balances', {
+        p_organization_id: organizationId,
+        p_client_id: clientId ?? null,
+      })
+      .order('client_id')
+      .range(from, to),
+  )
+  return new Map(rows.map((r) => [r.client_id, toClient(r)]))
 }
 
 export function consumptionClientOf(
@@ -222,20 +248,30 @@ export async function syncAccountBeforeHandover(
   organizationId: string,
   accountId: string,
 ): Promise<boolean> {
+  return syncAccountsBeforeHandover(admin, organizationId, [accountId])
+}
+
+/** Several accounts at once (Close client): one Meta read, one sync. */
+export async function syncAccountsBeforeHandover(
+  admin: SupabaseClient,
+  organizationId: string,
+  accountIds: Array<string>,
+): Promise<boolean> {
+  if (accountIds.length === 0) return false
   const { data } = await admin
     .from('ad_accounts')
     .select('id, external_account_id, is_platform, organization_id, meta_currency')
-    .eq('id', accountId)
-    .maybeSingle()
-  const row = data as SpendAccountRow | null
+    .in('id', accountIds)
+  const rows = ((data ?? []) as Array<SpendAccountRow>).filter((r) => r.external_account_id)
   let fresh = false
-  if (row?.external_account_id) {
-    const now = new Date()
-    const today = dhakaDate(now)
+  if (rows.length > 0) {
+    const today = dhakaDate(new Date())
     try {
-      const r = await refreshDailySpend([row], addDays(today, -1), today)
+      const r = await refreshDailySpend(rows, addDays(today, -1), today)
       fresh = r.refreshed > 0
     } catch {
+      // Best-effort: Meta down → the day's spend lands later, with whoever
+      // holds the account then (known limitation, docs/CONSUMPTION_ACCOUNTING.md).
       fresh = false
     }
   }

@@ -45,6 +45,8 @@ export function invalidateClientMoney(
     ['adjustments'],
     ['ledger'],
     ['admin-dashboard-stats'],
+    ['consumption'],
+    ['transactions'],
   ]) {
     void queryClient.invalidateQueries({ queryKey: key })
   }
@@ -226,8 +228,8 @@ export function PaybackDialog({
         <DialogHeader>
           <DialogTitle>Pay back {clientName}</DialogTitle>
           <DialogDescription>
-            Record money you handed back to the client. It brings their credit
-            balance down and shows on their statement.
+            Record money you handed back to the client. It lowers the balance
+            they hold with you (their advance) and shows on their statement.
           </DialogDescription>
         </DialogHeader>
 
@@ -235,7 +237,7 @@ export function PaybackDialog({
           <Skeleton className="h-40 w-full" />
         ) : !hasCredit ? (
           <p className="rounded-md border p-3 text-sm text-muted-foreground">
-            {clientName} doesn&apos;t hold a credit balance, so there&apos;s nothing to pay back.
+            {clientName} doesn&apos;t hold an advance or credit, so there&apos;s nothing to pay back.
           </p>
         ) : (
           <div className="space-y-4">

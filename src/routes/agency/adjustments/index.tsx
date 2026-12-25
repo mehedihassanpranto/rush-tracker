@@ -5,6 +5,7 @@ import { useServerFn } from '@tanstack/react-start'
 import { Plus, SlidersHorizontal } from 'lucide-react'
 
 import { listAdjustmentsFn } from '@/server/adjustments/adjustment.fns'
+import { agencyConsumptionModeFn } from '@/server/finance/consumption.fns'
 import { formatBdt, formatUsd } from '@/lib/money/money'
 import { hasPermission } from '@/lib/auth/types'
 import { PERMISSIONS } from '@/lib/permissions/permissions'
@@ -40,6 +41,14 @@ function AdjustmentsPage() {
   const canCreate = hasPermission(user, PERMISSIONS.ADJUSTMENTS_CREATE)
   const listAdjustments = useServerFn(listAdjustmentsFn)
   const [createOpen, setCreateOpen] = useState(false)
+  // Consumption billing (000077): adjustments become owner-only billing
+  // adjustments, made per client (and per ad account) on the client's page.
+  const getMode = useServerFn(agencyConsumptionModeFn)
+  const { data: mode } = useQuery({
+    queryKey: ['consumption', 'mode'],
+    queryFn: () => getMode(),
+  })
+  const live = mode?.live === true
 
   const { data: adjustments, isLoading } = useQuery({
     queryKey: ['adjustments', 'all'],
@@ -50,9 +59,13 @@ function AdjustmentsPage() {
     <div>
       <PageHeader
         title="Adjustments"
-        description="Manual due corrections and reversals."
+        description={
+          live
+            ? "Billing adjustments and reversals. The owner makes new ones from a client's page (Billing → Billing adjustment)."
+            : 'Manual due corrections and reversals.'
+        }
       >
-        {canCreate && (
+        {canCreate && mode !== undefined && !live && (
           <Button onClick={() => setCreateOpen(true)}>
             <Plus className="size-4" />
             New adjustment

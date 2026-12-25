@@ -4,6 +4,7 @@ import { getSupabaseAdminClient } from '@/lib/supabase/admin.server'
 import { requireAdmin } from '@/server/auth/guards.server'
 import { notifyClientMembers } from '@/server/notifications/notification.service'
 import { syncAndPersistAdAccountSpendCap } from '@/server/meta/spend-cap-sync.server'
+import { syncAccountsBeforeHandover } from '@/server/finance/consumption.service'
 import {
   clientDollarBalance,
   closeClientPreview,
@@ -147,6 +148,16 @@ export const closeClientFn = createServerFn({ method: 'POST' })
       if (moved.length > 0) {
         throw new UserError(
           `Spend on Meta moved on for ${moved.join(', ')} — close this and open it again to see the new figures. Pause the client's ads first.`,
+        )
+      }
+
+      // Consumption billing: bill each account's spend up to now before it's
+      // released (the release takes back only the credit left after that).
+      if (fresh.consumptionLive) {
+        await syncAccountsBeforeHandover(
+          admin,
+          actor.organizationId,
+          fresh.accounts.map((a) => a.id),
         )
       }
 

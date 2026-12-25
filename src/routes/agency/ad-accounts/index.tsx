@@ -9,6 +9,7 @@ import { listAdAccountsFn } from '@/server/ad-accounts/ad-account.fns'
 import { refreshAdAccountsMetaFn } from '@/server/meta/meta.fns'
 import { formatCurrencyAmount, formatUsd } from '@/lib/money/money'
 import { OwesStacked } from '@/components/shared/owes'
+import { agencyConsumptionFn } from '@/server/finance/consumption.fns'
 import {
   formatRefreshedAgo,
   isMetaSnapshotStale,
@@ -47,10 +48,18 @@ function AdAccountsPage() {
   const canManageMeta = canManage
   const listAccounts = useServerFn(listAdAccountsFn)
   const refreshMeta = useServerFn(refreshAdAccountsMetaFn)
+  const getConsumption = useServerFn(agencyConsumptionFn)
   const queryClient = useQueryClient()
   const [importOpen, setImportOpen] = useState(false)
   const [requestOpen, setRequestOpen] = useState(false)
 
+  // Consumption billing (000077): once switched over, the due column is the
+  // account's own (what its spend left unpaid), not the client's total.
+  const { data: consumption } = useQuery({
+    queryKey: ['consumption', 'agency', 'accounts'],
+    queryFn: () => getConsumption({ data: { view: 'accounts' } }),
+  })
+  const live = consumption?.live === true
   const { data: accounts, isLoading } = useQuery({
     queryKey: ['ad-accounts'],
     queryFn: () => listAccounts(),
@@ -161,7 +170,9 @@ function AdAccountsPage() {
               <TableHead>Name</TableHead>
               <TableHead className="hidden 2xl:table-cell">Platform</TableHead>
               <TableHead>Current client</TableHead>
-              <TableHead className="text-right">Owes (USD / BDT)</TableHead>
+              <TableHead className="text-right">
+                {live ? 'Due (USD / BDT)' : 'Owes (USD / BDT)'}
+              </TableHead>
               <TableHead className="text-right">Per USD</TableHead>
               <TableHead className="text-right">Current limit</TableHead>
               <TableHead className="text-right">Remaining</TableHead>
@@ -250,13 +261,18 @@ function AdAccountsPage() {
                     : '—'}
                 </TableCell>
                 <TableCell className="text-right text-muted-foreground">
-                  {account.current_client ? (
+                  {!account.current_client ? (
+                    '—'
+                  ) : live ? (
+                    <OwesStacked
+                      usd={consumption.byAccount?.[account.id]?.due_usd ?? '0'}
+                      rate={consumption.byAccount?.[account.id]?.usd_rate}
+                    />
+                  ) : (
                     <OwesStacked
                       usd={account.current_client.current_due_usd}
                       rate={account.current_client.usd_rate}
                     />
-                  ) : (
-                    '—'
                   )}
                 </TableCell>
                 <TableCell className="num text-right text-muted-foreground">

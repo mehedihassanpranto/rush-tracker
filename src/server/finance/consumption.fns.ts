@@ -109,31 +109,54 @@ export const myConsumptionFn = createServerFn({ method: 'GET' }).handler(
   },
 )
 
+/** Whether the caller's agency bills on consumption yet — for pages that
+ * only need to know which model to show. */
+export const agencyConsumptionModeFn = createServerFn({ method: 'GET' }).handler(
+  async (): Promise<{ live: boolean }> => {
+    const actor = await requireAdmin()
+    return { live: await consumptionLive(getSupabaseAdminClient(), actor.organizationId) }
+  },
+)
+
 const AGENCY_VIEW_PERMISSION = {
   dashboard: PERMISSIONS.DASHBOARD_VIEW,
   clients: PERMISSIONS.CLIENTS_VIEW,
   reports: PERMISSIONS.REPORTS_VIEW,
+  accounts: PERMISSIONS.AD_ACCOUNTS_VIEW,
 } as const
 
 export interface AgencyConsumption {
   live: boolean
   totals: ConsumptionTotals
   byClient: Record<string, ConsumptionClient>
+  /** `view: 'accounts'` only: each ad account's bucket for the client
+   * holding it now. */
+  byAccount?: Record<string, ConsumptionBucket>
 }
 
 /** Agency totals plus every client's roll-up. `view` picks the permission of
  * the page asking. */
 export const agencyConsumptionFn = createServerFn({ method: 'GET' })
-  .validator(z.object({ view: z.enum(['dashboard', 'clients', 'reports']) }))
+  .validator(z.object({ view: z.enum(['dashboard', 'clients', 'reports', 'accounts']) }))
   .handler(async ({ data }): Promise<AgencyConsumption> => {
     const actor = await requireAdmin(AGENCY_VIEW_PERMISSION[data.view])
     const admin = getSupabaseAdminClient()
-    const [live, totals, clients] = await Promise.all([
+    const [live, totals, clients, buckets] = await Promise.all([
       consumptionLive(admin, actor.organizationId),
       consumptionTotals(admin, actor.organizationId),
       consumptionClients(admin, actor.organizationId),
+      data.view === 'accounts' ? consumptionBuckets(admin, actor.organizationId) : null,
     ])
-    return { live, totals, byClient: Object.fromEntries(clients) }
+    return {
+      live,
+      totals,
+      byClient: Object.fromEntries(clients),
+      ...(buckets && {
+        byAccount: Object.fromEntries(
+          buckets.filter((b) => b.active && b.ad_account_id).map((b) => [b.ad_account_id as string, b]),
+        ),
+      }),
+    }
   })
 
 /** One ad account's buckets — one per client that ever held it. */

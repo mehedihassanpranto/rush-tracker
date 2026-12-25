@@ -20,6 +20,7 @@ import {
 import { receivableView } from '@/lib/money/net-due'
 import { formatBdt, formatUsd } from '@/lib/money/money'
 import { OwesBdt } from '@/components/shared/owes'
+import { ConsumptionStatusBadge } from '@/components/shared/consumption'
 
 /**
  * Support view onto one agency's real books. Read-only, and every open is
@@ -58,7 +59,7 @@ function AgencyDataPage() {
 
   if (isLoading || !data) return <Skeleton className="h-64 w-full" />
 
-  const { organization, clients, adAccounts, ledger } = data
+  const { organization, clients, adAccounts, ledger, consumptionLive: live } = data
 
   return (
     <div>
@@ -95,10 +96,21 @@ function AgencyDataPage() {
               <TableHead className="pl-6">Code</TableHead>
               <TableHead>Name</TableHead>
               <TableHead>Status</TableHead>
-              <TableHead className="text-right">Owes (USD)</TableHead>
-              <TableHead className="text-right">Owes (BDT)</TableHead>
-              <TableHead className="text-right">Unused ad balance</TableHead>
-              <TableHead className="pr-6 text-right">Net receivable</TableHead>
+              {live ? (
+                <>
+                  <TableHead className="text-right">Outstanding due (USD)</TableHead>
+                  <TableHead className="text-right">Outstanding due (BDT)</TableHead>
+                  <TableHead className="text-right">Advance (USD)</TableHead>
+                  <TableHead className="pr-6">Payment status</TableHead>
+                </>
+              ) : (
+                <>
+                  <TableHead className="text-right">Owes (USD)</TableHead>
+                  <TableHead className="text-right">Owes (BDT)</TableHead>
+                  <TableHead className="text-right">Unused ad balance</TableHead>
+                  <TableHead className="pr-6 text-right">Net receivable</TableHead>
+                </>
+              )}
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -116,20 +128,43 @@ function AgencyDataPage() {
                 <TableCell>
                   <StatusBadge status={c.status} />
                 </TableCell>
-                <TableCell className="num text-right">{formatUsd(c.current_due_usd)}</TableCell>
-                <TableCell className="text-right text-muted-foreground">
-                  <OwesBdt usd={c.current_due_usd} rate={c.usd_rate} />
-                </TableCell>
-                <TableCell className="num text-right text-muted-foreground">
-                  {c.net ? formatBdt(c.net.adCreditBdt) : '—'}
-                </TableCell>
-                <TableCell className="num pr-6 text-right font-medium">
-                  {(() => {
-                    if (!c.net) return '—'
-                    const v = receivableView(c.net.netBdt)
-                    return v.kind === 'credit' ? `Credit ${formatBdt(v.amount)}` : formatBdt(v.amount)
-                  })()}
-                </TableCell>
+                {live ? (
+                  <>
+                    <TableCell className="num text-right">
+                      {formatUsd(c.consumption?.due_usd ?? '0')}
+                    </TableCell>
+                    <TableCell className="num text-right text-muted-foreground">
+                      {c.consumption?.due_bdt != null && Number(c.consumption.due_usd) > 0
+                        ? formatBdt(c.consumption.due_bdt)
+                        : '—'}
+                    </TableCell>
+                    <TableCell className="num text-right text-muted-foreground">
+                      {c.consumption && Number(c.consumption.advance_usd) > 0
+                        ? formatUsd(c.consumption.advance_usd)
+                        : '—'}
+                    </TableCell>
+                    <TableCell className="pr-6">
+                      <ConsumptionStatusBadge status={c.consumption?.status ?? 'NO_ACTIVITY'} />
+                    </TableCell>
+                  </>
+                ) : (
+                  <>
+                    <TableCell className="num text-right">{formatUsd(c.current_due_usd)}</TableCell>
+                    <TableCell className="text-right text-muted-foreground">
+                      <OwesBdt usd={c.current_due_usd} rate={c.usd_rate} />
+                    </TableCell>
+                    <TableCell className="num text-right text-muted-foreground">
+                      {c.net ? formatBdt(c.net.adCreditBdt) : '—'}
+                    </TableCell>
+                    <TableCell className="num pr-6 text-right font-medium">
+                      {(() => {
+                        if (!c.net) return '—'
+                        const v = receivableView(c.net.netBdt)
+                        return v.kind === 'credit' ? `Credit ${formatBdt(v.amount)}` : formatBdt(v.amount)
+                      })()}
+                    </TableCell>
+                  </>
+                )}
               </TableRow>
             ))}
           </TableBody>
@@ -195,13 +230,14 @@ function AgencyDataPage() {
               <TableHead>Client</TableHead>
               <TableHead>Type</TableHead>
               <TableHead>Debit (USD)</TableHead>
-              <TableHead className="pr-6">Credit (USD)</TableHead>
+              <TableHead className={live ? undefined : 'pr-6'}>Credit (USD)</TableHead>
+              {live && <TableHead className="pr-6">Ad credit (USD)</TableHead>}
             </TableRow>
           </TableHeader>
           <TableBody>
             {ledger.length === 0 && (
               <TableRow>
-                <TableCell colSpan={6} className="py-8 text-center text-sm text-muted-foreground">
+                <TableCell colSpan={live ? 7 : 6} className="py-8 text-center text-sm text-muted-foreground">
                   No ledger entries.
                 </TableCell>
               </TableRow>
@@ -219,9 +255,16 @@ function AgencyDataPage() {
                 <TableCell className="num">
                   {Number(l.debit_usd) > 0 ? formatUsd(l.debit_usd) : '—'}
                 </TableCell>
-                <TableCell className="num pr-6 text-success">
+                <TableCell className={`num text-success ${live ? '' : 'pr-6'}`}>
                   {Number(l.credit_usd) > 0 ? formatUsd(l.credit_usd) : '—'}
                 </TableCell>
+                {live && (
+                  <TableCell className="num pr-6 text-muted-foreground">
+                    {Number(l.debit_usd) === 0 && Number(l.credit_usd) === 0 && Number(l.usd_amount ?? 0) !== 0
+                      ? formatUsd(l.usd_amount!)
+                      : '—'}
+                  </TableCell>
+                )}
               </TableRow>
             ))}
           </TableBody>

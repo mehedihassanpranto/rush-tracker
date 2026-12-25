@@ -92,18 +92,21 @@ interface MoneyFigures {
   advance_usd: string
   due_bdt: string | null
   advance_bdt: string | null
-  status: ConsumptionStatus
+  /** Absent (agency totals) = no Payment Status tile. */
+  status?: ConsumptionStatus
 }
 
 export function ConsumptionFinancialSummary({
   figures,
   loading = false,
   unallocatedUsd,
+  dueHint,
 }: {
   figures: MoneyFigures | undefined
   loading?: boolean
   /** Part of the advance not tied to an ad account yet (client level). */
   unallocatedUsd?: string
+  dueHint?: string
 }) {
   const f = figures ?? {
     billable_usd: '0', paid_usd: '0', due_usd: '0', advance_usd: '0',
@@ -120,6 +123,7 @@ export function ConsumptionFinancialSummary({
           {
             label: 'Outstanding Due',
             value: <UsdWithBdt usd={f.due_usd} bdt={f.due_bdt} />,
+            hint: dueHint,
             tone: Number(f.due_usd) > 0 ? 'due' : 'clear',
           },
           {
@@ -131,7 +135,9 @@ export function ConsumptionFinancialSummary({
                 : 'Paid ahead of spend',
             tone: Number(f.advance_usd) > 0 ? 'clear' : undefined,
           },
-          { label: 'Payment Status', value: <ConsumptionStatusBadge status={f.status} /> },
+          ...(f.status
+            ? [{ label: 'Payment Status', value: <ConsumptionStatusBadge status={f.status} /> }]
+            : []),
         ]}
       />
     </section>

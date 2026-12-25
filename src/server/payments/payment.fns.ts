@@ -337,7 +337,7 @@ export const getPaymentDetailFn = createServerFn({ method: 'GET' })
     const { data: pay, error } = await admin
       .from('payments')
       .select(
-        'id, payment_number, client_id, payment_request_id, amount_bdt, usd_rate, amount_usd, payment_method, transaction_reference, status, submitted_at, reviewed_at, admin_note, rejection_reason, created_at, client:clients(id, client_code, name, segment, usd_rate)',
+        'id, payment_number, client_id, payment_request_id, amount_bdt, usd_rate, amount_usd, payment_method, transaction_reference, status, submitted_at, reviewed_at, admin_note, rejection_reason, created_at, ad_account_id, client:clients(id, client_code, name, segment, usd_rate)',
       )
       .eq('id', data.id)
       .eq('organization_id', actor.organizationId)
