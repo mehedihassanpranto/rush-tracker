@@ -176,6 +176,15 @@ short; detail belongs in the changelog.
   Due. Releasing an account settles its unused balance through
   `release_ad_account_with_balance` (000071) — never close an assignment
   without it.
+- **Consumption billing** (000077, `docs/CONSUMPTION_ACCOUNTING.md`): an
+  agency with `organizations.consumption_since` set bills on Meta spend per
+  ad account (due/advance per account, never netted). Read figures only via
+  `consumption_balances()` & co. (`consumption.service.ts`). The column has
+  NO default on purpose — `createOrganizationFn` switches new agencies; an
+  existing one only via `consumption_cutover_apply` (dry-run first, owner
+  approval, after deploy). Any handover (release/transfer/close) calls
+  `syncAccountBeforeHandover` first. Credit/billing adjustments are
+  SUPER_ADMIN-only; system rows are never reversed by hand.
 - **USD rate**: `adAccountUsdRate()` (`src/server/exchange-rates/rate.service.ts`)
   — the account's `usd_rate` wins; `0` means inherit the client's rate.
   Assign/transfer copy the client's rate onto the account (000057), so a
@@ -205,8 +214,9 @@ short; detail belongs in the changelog.
   the agency side (`/agency/finance`; `requireSuperAdmin()`,
   `notifySuperAdmins()`, nav `superAdminOnly`) — never the agency's shared
   Telegram chat (000066).
-- **Client segments**: `prepaid` (pays full cost up front), `partial` (pays
-  part, rest becomes due), `postpaid` (all due). Segment is read server-side and
+- **Client segments**: `prepaid` (pays full cost up front), `postpaid` (all
+  due). `partial` was dropped from the form (2026-12-25); old rows may still
+  carry it — the DB enum keeps it. Segment is read server-side and
   snapshotted on each request.
 - Codes (`CL-0001`, `ADA-0001`, `LR-…`, `PAY-…`) are DB sequence defaults —
   the server never sets them; ids stay UUIDs. Proof files live in the private
