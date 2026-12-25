@@ -7,6 +7,7 @@ import { writeAudit } from '@/server/audit/audit.service'
 import { organizationDollarDues } from '@/server/clients/dollar-dues.service'
 import { assertPlanAllows } from '@/server/subscription/plan-limits.service'
 import { DEPLOYMENT_ORGANIZATION_ID } from '@/lib/organizations/deployment-org'
+import { dhakaDate } from '@/lib/dashboard/periods'
 import {
   organizationAdminCreateSchema,
   organizationAdminRefSchema,
@@ -264,6 +265,9 @@ export const createOrganizationFn = createServerFn({ method: 'POST' })
           plan: data.plan ?? null,
           notes: data.notes ?? null,
           subscription_status: 'active',
+          // A new agency starts on consumption billing (000077): nothing to
+          // switch over, so its books begin on the day it's created.
+          consumption_since: dhakaDate(new Date()),
         })
         .select('*')
         .single()

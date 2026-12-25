@@ -72,11 +72,11 @@ alter table public.payments
   add column if not exists ad_account_id uuid references public.ad_accounts (id);
 
 -- The day an agency's books switched to consumption billing; NULL = not yet.
--- Agencies created from now on start on consumption billing.
+-- No column default on purpose: old code (and the old code's CI tests on
+-- staging) must keep creating unswitched agencies while this migration is
+-- live ahead of the merge. The new code sets it when it creates an agency.
 alter table public.organizations
   add column if not exists consumption_since date;
-alter table public.organizations
-  alter column consumption_since set default ((now() at time zone 'Asia/Dhaka')::date);
 
 -- ---------------------------------------------------------------------------
 -- 2. Advance adjustment requests (moving advance between one client's accounts)
@@ -599,12 +599,44 @@ declare
   v_left  numeric(18, 2);
   v_amt   numeric(18, 2);
   v_total numeric(18, 2) := 0;
+  v_money numeric(18, 2);
   r       record;
 begin
   select organization_id into v_org from public.clients where id = p_client_id for update;
   if not found or not public.org_consumption_live(v_org) then
     return 0;
   end if;
+
+  -- A reversed lump-sum payment can leave less unallocated money than was
+  -- already applied: take the newest allocations back until it isn't negative
+  -- (whatever is left over is re-applied below, oldest due first).
+  select coalesce(b.paid, 0) into v_money
+    from public.consumption_bucket(v_org, p_client_id, null) b;
+  v_money := coalesce(v_money, 0);
+  if v_money < 0 then
+    for r in
+      select l.id, l.credit_usd, l.usd_amount, l.ad_account_id, l.transaction_number
+      from public.ledger_entries l
+      where l.client_id = p_client_id and l.type = 'PAYMENT_ALLOCATION'
+        and not exists (select 1 from public.ledger_entries x
+                        where x.reverses_entry_id = l.id
+                           or (x.type = 'REVERSAL' and x.reference_type = 'LEDGER_ENTRY'
+                               and x.reference_id = l.id::text))
+      order by l.created_at desc, l.id desc
+    loop
+      exit when v_money >= 0;
+      insert into public.ledger_entries
+        (client_id, type, reference_type, reference_id, usd_amount, bdt_amount, debit_bdt, credit_bdt,
+         debit_usd, credit_usd, description, created_by, organization_id, ad_account_id, reverses_entry_id)
+      values
+        (p_client_id, 'REVERSAL', 'LEDGER_ENTRY', r.id::text, r.usd_amount, 0, 0, 0,
+         r.credit_usd, 0,
+         format('Reversal of %s: the payment it applied was reversed', r.transaction_number),
+         p_actor, v_org, r.ad_account_id, r.id);
+      v_money := v_money + r.credit_usd;
+    end loop;
+  end if;
+
   select coalesce(b.advance, 0) into v_left
     from public.consumption_bucket(v_org, p_client_id, null) b;
   v_left := coalesce(v_left, 0);
@@ -614,8 +646,11 @@ begin
 
   for r in
     with e as (
-      select ef.ad_account_id, ef.created_at, ef.entry_id, ef.consumed + ef.billing as chg
+      -- When the charge arose: the Meta spend day for spend, else when posted.
+      select ef.ad_account_id, ef.entry_id, ef.consumed + ef.billing as chg,
+        coalesce((l.details ->> 'spend_date')::date::timestamptz, ef.created_at) as created_at
       from public.consumption_effects(v_org, p_client_id) ef
+      join public.ledger_entries l on l.id = ef.entry_id
       where ef.ad_account_id is not null and ef.consumed + ef.billing > 0
     ),
     c as (
@@ -1213,6 +1248,7 @@ declare
   v_one     uuid;
   v_amount  numeric(18, 2);
   v_amt_usd numeric(18, 2);
+  v_adj_bdt numeric(18, 2);
   v_acct    uuid;
 begin
   if p_reason is null or length(trim(p_reason)) = 0 then
@@ -1261,6 +1297,17 @@ begin
       from public.consumption_effects(p_organization_id, v_orig.client_id) ef
       where ef.entry_id = v_one and ef.ad_account_id is not null
       limit 1;
+    -- Dollar-only rows (spend, allocations, advance moves) carry no taka; the
+    -- adjustments record shows the reversal at the account's (else client's) rate.
+    v_adj_bdt := v_amount;
+    if v_adj_bdt <= 0 then
+      select round(v_amt_usd * coalesce(nullif(a.usd_rate, 0), nullif(c.usd_rate, 0), 0), 2)
+        into v_adj_bdt
+        from public.clients c
+        left join public.ad_accounts a on a.id = v_acct
+        where c.id = v_orig.client_id;
+      v_adj_bdt := coalesce(v_adj_bdt, 0);
+    end if;
 
     insert into public.ledger_entries
       (client_id, type, reference_type, reference_id, usd_amount, usd_rate,
@@ -1275,12 +1322,14 @@ begin
     returning id into v_id;
     v_first := coalesce(v_first, v_id);
 
-    insert into public.adjustments
-      (client_id, type, amount_bdt, amount_usd, reference_type, reference_id, ledger_entry_id,
-       reason, created_by, organization_id)
-    values
-      (v_orig.client_id, 'REVERSAL', v_amount, v_amt_usd, 'LEDGER_ENTRY', v_one::text,
-       v_id, p_reason, p_actor, v_orig.organization_id);
+    if v_adj_bdt > 0 then
+      insert into public.adjustments
+        (client_id, type, amount_bdt, amount_usd, reference_type, reference_id, ledger_entry_id,
+         reason, created_by, organization_id)
+      values
+        (v_orig.client_id, 'REVERSAL', v_adj_bdt, v_amt_usd, 'LEDGER_ENTRY', v_one::text,
+         v_id, p_reason, p_actor, v_orig.organization_id);
+    end if;
 
     insert into public.audit_logs
       (actor_user_id, action, entity_type, entity_id, old_values, new_values, organization_id)
