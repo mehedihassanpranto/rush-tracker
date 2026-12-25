@@ -89,8 +89,7 @@ describe.skipIf(!creds)('public key / signed-in user exposure', () => {
     ['find_auth_user_by_email', () => ({ p_email: email })],
     ['client_financials', () => ({ p_client_id: NIL })],
     ['client_financials_usd', () => ({ p_client_id: NIL })],
-    ['usd_cutover_preview', () => ({})],
-    ['usd_cutover_apply', () => ({ p_expected: { [NIL]: '0' } })],
+    ['client_dues_usd', () => ({ p_organization_id: ORG_ZERO })],
     ['record_client_payback', () => ({ p_client_id: NIL, p_organization_id: NIL, p_actor: NIL, p_amount_usd: 1, p_usd_rate: 1, p_method: 'Cash', p_reference: null, p_note: null })],
     ['close_client', () => ({ p_client_id: NIL, p_organization_id: NIL, p_actor: NIL, p_accounts: [], p_charge_over: false, p_payback: null, p_deactivate: false, p_notes: null })],
     [

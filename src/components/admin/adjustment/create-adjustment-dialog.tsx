@@ -6,6 +6,9 @@ import { toast } from 'sonner'
 
 import { createAdjustmentFn } from '@/server/adjustments/adjustment.fns'
 import { listActiveClientsFn } from '@/server/ad-accounts/assignment.fns'
+import { clientFinancialsFn } from '@/server/ledger/ledger.fns'
+import { dec } from '@/lib/money/money'
+import { formatBdtOf, formatRate, formatUsd } from '@/lib/money/currency'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -42,6 +45,7 @@ export function CreateAdjustmentDialog({
   const queryClient = useQueryClient()
   const listClients = useServerFn(listActiveClientsFn)
   const createAdjustment = useServerFn(createAdjustmentFn)
+  const getFinancials = useServerFn(clientFinancialsFn)
 
   const [clientId, setClientId] = useState(fixedClientId ?? '')
   const [type, setType] = useState<'ADD_DUE' | 'REDUCE_DUE'>('ADD_DUE')
@@ -65,13 +69,28 @@ export function CreateAdjustmentDialog({
     enabled: open && !fixedClientId,
   })
 
+  // The client's rate and dollar due, for the taka preview and the effect.
+  const { data: financials } = useQuery({
+    queryKey: ['client-financials', clientId],
+    queryFn: () => getFinancials({ data: { client_id: clientId } }),
+    enabled: open && clientId !== '',
+  })
+  const rate = financials?.usd_rate ?? null
+
   const amountNum = Number(amount)
+  const cents = /^\d+(\.\d{1,2})?$/.test(amount)
   const valid =
-    clientId &&
-    amount !== '' &&
-    Number.isFinite(amountNum) &&
+    clientId !== '' &&
+    cents &&
     amountNum > 0 &&
+    rate != null &&
     reason.trim().length > 0
+  const dueAfter =
+    financials && cents && amountNum > 0
+      ? dec(financials.current_due_usd)
+          [type === 'ADD_DUE' ? 'plus' : 'minus'](amount)
+          .toFixed(2)
+      : null
 
   const mutation = useMutation({
     mutationFn: () =>
@@ -79,7 +98,7 @@ export function CreateAdjustmentDialog({
         data: {
           client_id: clientId,
           type,
-          amount_bdt: amountNum,
+          amount_usd: amountNum,
           reason: reason.trim(),
           internal_note: note.trim() || undefined,
         },
@@ -102,8 +121,8 @@ export function CreateAdjustmentDialog({
         <DialogHeader>
           <DialogTitle>Create adjustment</DialogTitle>
           <DialogDescription>
-            Corrects a client&apos;s due without editing approved records. This
-            writes a ledger entry.
+            Corrects a client&apos;s due, in dollars, without editing approved
+            records. This writes a ledger entry.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
@@ -142,8 +161,9 @@ export function CreateAdjustmentDialog({
               </Select>
             </div>
             <div className="space-y-2">
-              <Label>Amount (BDT)</Label>
+              <Label htmlFor="adjust-usd">Amount (USD)</Label>
               <Input
+                id="adjust-usd"
                 type="number"
                 min="0"
                 step="0.01"
@@ -152,10 +172,26 @@ export function CreateAdjustmentDialog({
               />
             </div>
           </div>
+          {financials && rate == null && (
+            <p className="text-xs text-destructive">
+              This client has no USD rate. Set one before adjusting its due.
+            </p>
+          )}
+          {amount !== '' && !cents && (
+            <p className="text-xs text-destructive">Use dollars and cents, e.g. 12.50.</p>
+          )}
+          {rate != null && dueAfter != null && (
+            <p className="text-sm text-muted-foreground" data-testid="adjust-preview">
+              = {formatBdtOf(amount, rate)} at {formatRate(rate)} per $1. Owes{' '}
+              {formatUsd(financials!.current_due_usd)} now →{' '}
+              <span className="font-medium text-foreground">{formatUsd(dueAfter)}</span> after
+              ({formatBdtOf(dueAfter, rate)}).
+            </p>
+          )}
 
           <div className="space-y-2">
-            <Label>Reason (visible on statement)</Label>
-            <Input value={reason} onChange={(e) => setReason(e.target.value)} />
+            <Label htmlFor="adjust-reason">Reason (visible on statement)</Label>
+            <Input id="adjust-reason" value={reason} onChange={(e) => setReason(e.target.value)} />
           </div>
           <div className="space-y-2">
             <Label>Internal note (optional, admin-only)</Label>

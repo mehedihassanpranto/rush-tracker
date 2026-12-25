@@ -12,7 +12,15 @@ import {
   rejectPaymentFn,
 } from '@/server/payments/payment.fns'
 import { formatBdt, formatUsd } from '@/lib/money/money'
-import { formatRate } from '@/lib/money/currency'
+import { clientConsumptionFn } from '@/server/finance/consumption.fns'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { convertForeignPaymentToUsdAtEntry, formatRate, usableRate } from '@/lib/money/currency'
 import { hasPermission } from '@/lib/auth/types'
 import { PERMISSIONS } from '@/lib/permissions/permissions'
 import { ProofViewerDialog } from '@/components/shared/proof-viewer'
@@ -32,6 +40,8 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Skeleton } from '@/components/ui/skeleton'
+
+const ANY_ACCOUNT = '__any__'
 
 export const Route = createFileRoute('/agency/payments/$paymentId')({
   component: PaymentDetailPage,
@@ -55,6 +65,7 @@ function PaymentDetailPage() {
   const getProofUrl = useServerFn(getPaymentProofUrlFn)
   const approve = useServerFn(approvePaymentFn)
   const reject = useServerFn(rejectPaymentFn)
+  const getConsumption = useServerFn(clientConsumptionFn)
 
   const [note, setNote] = useState('')
   const [rejectOpen, setRejectOpen] = useState(false)
@@ -62,27 +73,53 @@ function PaymentDetailPage() {
   const [proofOpen, setProofOpen] = useState(false)
   const [editingAmount, setEditingAmount] = useState(false)
   const [amountDraft, setAmountDraft] = useState('')
+  // null = untouched: the client's own rate.
+  const [rateDraft, setRateDraft] = useState<string | null>(null)
 
   const { data: payment, isLoading } = useQuery({
     queryKey: ['payment', paymentId],
     queryFn: () => getDetail({ data: { id: paymentId } }),
   })
+  // Consumption billing (000077): a payment can be applied to one ad account;
+  // none = oldest due first. Only offered while it's pending.
+  const { data: consumption } = useQuery({
+    queryKey: ['consumption', 'client', payment?.client_id],
+    queryFn: () => getConsumption({ data: { client_id: payment!.client_id } }),
+    enabled: payment?.status === 'PENDING' && canApprove,
+    retry: false,
+    throwOnError: false,
+  })
+  const live = consumption?.live === true
+  const payAccounts = (consumption?.buckets ?? []).filter(
+    (b) => b.ad_account_id && (b.active || Number(b.due_usd) > 0),
+  )
+  // undefined = untouched: keep what the client chose.
+  const [accountDraft, setAccountDraft] = useState<string | undefined>(undefined)
+  const accountValue = accountDraft ?? payment?.ad_account_id ?? ANY_ACCOUNT
 
-  // Edit-before-approve only makes sense for postpaid/partial clients —
-  // a prepaid client's payment is auto-recorded by approve_limit_request
-  // to exactly match the frozen amount_paid_bdt on that request, so editing
-  // it here would silently desync the two.
-  const canEditAmount = payment?.client?.segment != null && payment.client.segment !== 'prepaid'
+  // Every pending payment can be corrected before approval, whatever the
+  // client's segment (owner, 2026-12-24). The payments a prepaid top-up
+  // records itself (approve_limit_request) are APPROVED at once and never
+  // reach this form.
   const parsedAmount = Number(amountDraft)
   const amountValid =
     amountDraft.trim() !== '' && Number.isFinite(parsedAmount) && parsedAmount > 0
   const approveAmount =
     editingAmount && amountValid ? amountDraft : undefined
+  // The rate it converts at, once — pre-filled with the client's (000072).
+  const clientRate = usableRate(payment?.client?.usd_rate ?? null)
+  const rateValue = rateDraft ?? clientRate ?? ''
+  const rate = usableRate(rateValue)
+  const creditedUsd = payment
+    ? convertForeignPaymentToUsdAtEntry(approveAmount ?? String(payment.amount_bdt), rate)
+    : null
 
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: ['payment', paymentId] })
     void queryClient.invalidateQueries({ queryKey: ['payments'] })
     void queryClient.invalidateQueries({ queryKey: ['admin-dashboard-stats'] })
+    void queryClient.invalidateQueries({ queryKey: ['consumption'] })
+    void queryClient.invalidateQueries({ queryKey: ['transactions'] })
   }
 
   const approveMutation = useMutation({
@@ -92,6 +129,10 @@ function PaymentDetailPage() {
           id: paymentId,
           admin_note: note || undefined,
           amount_bdt: approveAmount,
+          usd_rate: rate == null ? undefined : Number(rate),
+          ...(live && accountDraft !== undefined
+            ? { ad_account_id: accountDraft === ANY_ACCOUNT ? null : accountDraft }
+            : {}),
         },
       }),
     onSuccess: () => {
@@ -199,56 +240,100 @@ function PaymentDetailPage() {
               <CardTitle className="text-base">Verify</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              {canEditAmount && (
-                <div className="space-y-2">
-                  <Label>Amount to credit</Label>
-                  {editingAmount ? (
-                    <>
-                      <Input
-                        type="number"
-                        min="0.01"
-                        step="0.01"
-                        autoFocus
-                        value={amountDraft}
-                        onChange={(e) => setAmountDraft(e.target.value)}
-                      />
-                      <div className="flex items-center justify-between">
-                        {!amountValid && (
-                          <span className="text-xs text-danger">
-                            Enter an amount greater than zero.
-                          </span>
-                        )}
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="ml-auto"
-                          onClick={() => setEditingAmount(false)}
-                        >
-                          Cancel
-                        </Button>
-                      </div>
-                    </>
-                  ) : (
+              <div className="space-y-2">
+                <Label>Amount received</Label>
+                {editingAmount ? (
+                  <>
+                    <Input
+                      type="number"
+                      min="0.01"
+                      step="0.01"
+                      autoFocus
+                      value={amountDraft}
+                      onChange={(e) => setAmountDraft(e.target.value)}
+                    />
                     <div className="flex items-center justify-between">
-                      <span className="text-sm font-medium">
-                        {formatBdt(payment.amount_bdt)}
-                      </span>
+                      {!amountValid && (
+                        <span className="text-xs text-danger">
+                          Enter an amount greater than zero.
+                        </span>
+                      )}
                       <Button
-                        variant="outline"
+                        variant="ghost"
                         size="sm"
-                        onClick={() => {
-                          setAmountDraft(String(payment.amount_bdt))
-                          setEditingAmount(true)
-                        }}
+                        className="ml-auto"
+                        onClick={() => setEditingAmount(false)}
                       >
-                        Edit amount
+                        Cancel
                       </Button>
                     </div>
-                  )}
+                  </>
+                ) : (
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-medium">
+                      {formatBdt(payment.amount_bdt)}
+                    </span>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setAmountDraft(String(payment.amount_bdt))
+                        setEditingAmount(true)
+                      }}
+                    >
+                      Edit amount
+                    </Button>
+                  </div>
+                )}
+                <p className="text-xs text-muted-foreground">
+                  Correct this before approving if the proof shows a
+                  different figure than what was submitted — only the
+                  corrected amount is credited to the ledger.
+                </p>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="approve-rate">USD rate (৳ per $1)</Label>
+                <Input
+                  id="approve-rate"
+                  type="number"
+                  inputMode="decimal"
+                  min="0"
+                  step="0.0001"
+                  value={rateValue}
+                  onChange={(e) => setRateDraft(e.target.value)}
+                  aria-invalid={rate == null}
+                />
+                <p className="text-xs text-muted-foreground">
+                  {rate == null
+                    ? 'Enter the rate this payment converts at.'
+                    : clientRate != null && rate === clientRate
+                      ? "The client's rate. Change it if this payment was made at another."
+                      : clientRate != null
+                        ? `The client's rate is ${formatRate(clientRate)}.`
+                        : 'This client has no rate set.'}{' '}
+                  The dollars it credits are fixed when you approve.
+                </p>
+              </div>
+              {live && payAccounts.length > 0 && (
+                <div className="space-y-2">
+                  <Label>Apply to</Label>
+                  <Select value={accountValue} onValueChange={setAccountDraft}>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={ANY_ACCOUNT}>Any ad account — oldest due first</SelectItem>
+                      {payAccounts.map((b) => (
+                        <SelectItem key={b.ad_account_id} value={b.ad_account_id as string}>
+                          {[b.account_code, b.account_name].filter(Boolean).join(' · ')}
+                          {Number(b.due_usd) > 0 && ` — due ${formatUsd(b.due_usd)}`}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                   <p className="text-xs text-muted-foreground">
-                    Correct this before approving if the proof shows a
-                    different figure than what was submitted — only the
-                    corrected amount is credited to the ledger.
+                    {payment.ad_account_id ? 'The client chose this account.' : 'The client didn’t pick an account.'}{' '}
+                    Anything beyond that account&apos;s due stays as its advance.
                   </p>
                 </div>
               )}
@@ -266,7 +351,7 @@ function PaymentDetailPage() {
                 </Button>
                 <Button
                   disabled={
-                    approveMutation.isPending || (editingAmount && !amountValid)
+                    approveMutation.isPending || (editingAmount && !amountValid) || rate == null
                   }
                   onClick={() => approveMutation.mutate()}
                 >
@@ -276,10 +361,17 @@ function PaymentDetailPage() {
                   Approve payment
                 </Button>
               </div>
-              <p className="text-right text-xs text-muted-foreground">
-                Approving credits{' '}
-                {formatBdt(approveAmount ?? payment.amount_bdt)} to the
-                client&apos;s ledger.
+              <p className="text-right text-xs text-muted-foreground" data-testid="approve-credits">
+                {creditedUsd != null ? (
+                  <>
+                    Approving credits{' '}
+                    <span className="num font-medium text-foreground">{formatUsd(creditedUsd)}</span>{' '}
+                    ({formatBdt(approveAmount ?? payment.amount_bdt)} at {formatRate(rate!)}) to the
+                    client&apos;s ledger.
+                  </>
+                ) : (
+                  'Enter a rate to see the dollars this credits.'
+                )}
               </p>
             </CardContent>
           </Card>

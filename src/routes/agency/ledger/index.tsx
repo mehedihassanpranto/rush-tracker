@@ -4,7 +4,13 @@ import { useServerFn } from '@tanstack/react-start'
 import { BookText } from 'lucide-react'
 
 import { listLedgerFn } from '@/server/ledger/ledger.fns'
-import { formatBdt } from '@/lib/money/money'
+import { agencyConsumptionModeFn } from '@/server/finance/consumption.fns'
+import { listClientsFn } from '@/server/clients/client.fns'
+import { listAdAccountsFn } from '@/server/ad-accounts/ad-account.fns'
+import { hasPermission } from '@/lib/auth/types'
+import { PERMISSIONS } from '@/lib/permissions/permissions'
+import { TransactionHistory } from '@/components/shared/transaction-history'
+import { formatBdt, formatUsd } from '@/lib/money/money'
 import { PageHeader } from '@/components/shared/page-header'
 import { StatusBadge } from '@/components/shared/status-badge'
 import { Card } from '@/components/ui/card'
@@ -31,11 +37,61 @@ function fmtDate(value: string): string {
 }
 
 function LedgerPage() {
+  const { user } = Route.useRouteContext()
   const listLedger = useServerFn(listLedgerFn)
-  const { data: entries, isLoading } = useQuery({
+  const getMode = useServerFn(agencyConsumptionModeFn)
+  const listClients = useServerFn(listClientsFn)
+  const listAccounts = useServerFn(listAdAccountsFn)
+  // Consumption billing (000077): after the switch-over the ledger is the
+  // filterable transaction history (credit, spend, payments, advance).
+  const { data: mode } = useQuery({
+    queryKey: ['consumption', 'mode'],
+    queryFn: () => getMode(),
+  })
+  const live = mode?.live === true
+  const { data: entries, isLoading: ledgerLoading } = useQuery({
     queryKey: ['ledger'],
     queryFn: () => listLedger(),
+    enabled: mode !== undefined && !live,
   })
+  // Filter options — best-effort: a role without these pages just gets
+  // fewer filters.
+  const { data: clients } = useQuery({
+    queryKey: ['clients'],
+    queryFn: () => listClients(),
+    enabled: live && hasPermission(user, PERMISSIONS.CLIENTS_VIEW),
+    retry: false,
+    throwOnError: false,
+  })
+  const { data: accounts } = useQuery({
+    queryKey: ['ad-accounts'],
+    queryFn: () => listAccounts(),
+    enabled: live && hasPermission(user, PERMISSIONS.AD_ACCOUNTS_VIEW),
+    retry: false,
+    throwOnError: false,
+  })
+
+  const isLoading = ledgerLoading || mode === undefined
+
+  if (live) {
+    return (
+      <div>
+        <PageHeader
+          title="Ledger"
+          description="Every credit, spend, payment and advance movement across clients (newest first)."
+        />
+        <TransactionHistory
+          mode={{ kind: 'agency', showClient: true }}
+          clients={(clients ?? []).map((c) => ({ id: c.id, code: c.client_code, name: c.name }))}
+          accounts={(accounts ?? []).map((a) => ({ id: a.id, code: a.account_code, name: a.name }))}
+          reverse={{
+            allowed: hasPermission(user, PERMISSIONS.ADJUSTMENTS_CREATE),
+            isOwner: user?.role === 'SUPER_ADMIN',
+          }}
+        />
+      </div>
+    )
+  }
 
   return (
     <div>
@@ -52,8 +108,9 @@ function LedgerPage() {
               <TableHead>Client</TableHead>
               <TableHead>Type</TableHead>
               <TableHead>Description</TableHead>
-              <TableHead className="text-right">Debit</TableHead>
-              <TableHead className="text-right">Credit</TableHead>
+              <TableHead className="text-right">Debit (USD)</TableHead>
+              <TableHead className="text-right">Credit (USD)</TableHead>
+              <TableHead className="text-right whitespace-nowrap">Taka recorded</TableHead>
               <TableHead>Date</TableHead>
             </TableRow>
           </TableHeader>
@@ -61,7 +118,7 @@ function LedgerPage() {
             {isLoading &&
               Array.from({ length: 5 }).map((_, i) => (
                 <TableRow key={i}>
-                  <TableCell colSpan={7}>
+                  <TableCell colSpan={8}>
                     <Skeleton className="h-6 w-full" />
                   </TableCell>
                 </TableRow>
@@ -69,7 +126,7 @@ function LedgerPage() {
 
             {!isLoading && (entries?.length ?? 0) === 0 && (
               <TableRow>
-                <TableCell colSpan={7}>
+                <TableCell colSpan={8}>
                   <div className="flex flex-col items-center gap-2 py-10 text-center text-sm text-muted-foreground">
                     <BookText className="size-8 opacity-40" />
                     No ledger entries yet.
@@ -105,23 +162,32 @@ function LedgerPage() {
                 {/* Debit and credit move money in opposite directions, so
                     they should never look identical at a glance. The empty
                     side is dimmed so the eye lands on the real figure. */}
-                <TableCell className="text-right">
-                  {Number(e.debit_bdt) > 0 ? (
+                <TableCell className="num text-right">
+                  {Number(e.debit_usd) > 0 ? (
                     <span className="font-medium text-foreground">
-                      {formatBdt(e.debit_bdt)}
+                      {formatUsd(e.debit_usd)}
                     </span>
                   ) : (
                     <span className="text-muted-foreground/40">—</span>
                   )}
                 </TableCell>
-                <TableCell className="text-right">
-                  {Number(e.credit_bdt) > 0 ? (
+                <TableCell className="num text-right">
+                  {Number(e.credit_usd) > 0 ? (
                     <span className="font-medium text-[var(--success)]">
-                      {formatBdt(e.credit_bdt)}
+                      {formatUsd(e.credit_usd)}
                     </span>
                   ) : (
                     <span className="text-muted-foreground/40">—</span>
                   )}
+                </TableCell>
+                {/* The taka written on the row when it happened — a record,
+                    never used to work out a due. */}
+                <TableCell className="num text-right text-muted-foreground">
+                  {Number(e.debit_bdt) > 0
+                    ? formatBdt(e.debit_bdt)
+                    : Number(e.credit_bdt) > 0
+                      ? formatBdt(e.credit_bdt)
+                      : '—'}
                 </TableCell>
                 <TableCell className="whitespace-nowrap text-muted-foreground">
                   {fmtDate(e.created_at)}

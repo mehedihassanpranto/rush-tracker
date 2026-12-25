@@ -1,10 +1,12 @@
-import { formatBdt, formatUsd } from '@/lib/money/money'
+import { formatUsd } from '@/lib/money/money'
+import { owesStats } from '@/components/shared/owes'
 import { StatStrip } from '@/components/shared/stat-strip'
 import { NetDueCards } from '@/components/shared/net-due-cards'
 import type { NetDueFigures } from '@/lib/money/net-due'
 import type { ClientFinancials } from '@/types/domain'
 
-/** Client financial summary cards (spec §34, §66, §69). Ledger-derived. */
+/** Client financial summary cards (spec §34, §66, §69). Ledger-derived, in
+ * dollars; taka only as Owes (BDT) = dollars × the client's rate. */
 export function FinancialSummary({
   financials,
   totalRemainingUsd,
@@ -14,9 +16,8 @@ export function FinancialSummary({
   financials: ClientFinancials
   /**
    * Net Receivable / Amount Payable row (net-due.fns.ts). When given, it
-   * replaces the "Current Due (USD, approx.)" and "Total Remaining" cards —
-   * the same two figures, shown as Outstanding / Gross Receivable and
-   * Available Ad Credit / Unused Ad Balance next to their net.
+   * replaces the "Total Remaining" card, shown there as Available Ad Credit /
+   * Unused Ad Balance next to the net.
    */
   net?: { audience: 'client' | 'agency'; figures: NetDueFigures | undefined; loading: boolean }
   /**
@@ -34,25 +35,11 @@ export function FinancialSummary({
    */
   totalMetaDueUsd?: string | null
 }) {
-  const due = Number(financials.current_due)
   const stats = [
     { label: 'Total approved (USD)', value: formatUsd(financials.total_approved_usd) },
-    { label: 'Total billed (BDT)', value: formatBdt(financials.total_debit) },
-    { label: 'Total paid (BDT)', value: formatBdt(financials.total_credit) },
-    {
-      label: 'Current due (BDT)',
-      value: formatBdt(financials.current_due),
-      tone: due > 0 ? ('due' as const) : ('clear' as const),
-    },
-    ...(net
-      ? []
-      : [
-          {
-            label: 'Current due (USD, approx.)',
-            value: formatUsd(financials.current_due_usd),
-            hint: "At this client's USD rate",
-          },
-        ]),
+    { label: 'Total billed (USD)', value: formatUsd(financials.total_billed_usd) },
+    { label: 'Total paid (USD)', value: formatUsd(financials.total_paid_usd) },
+    ...owesStats(financials.current_due_usd, financials.usd_rate),
     ...(totalRemainingUsd != null && !net
       ? [
           {

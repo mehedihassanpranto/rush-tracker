@@ -14,12 +14,19 @@ import { notifyClientMembers } from '@/server/notifications/notification.service
 import { loadAccessibleAdAccount } from '@/server/ad-accounts/scope.server'
 import { releasePreview } from '@/server/ad-accounts/release.service'
 import type { ReleasePreview } from '@/server/ad-accounts/release.service'
+import {
+  consumptionBuckets,
+  consumptionLive,
+  syncAccountBeforeHandover,
+} from '@/server/finance/consumption.service'
+import type { ConsumptionBucket } from '@/lib/finance/consumption'
 import { syncAndPersistAdAccountSpendCap } from '@/server/meta/spend-cap-sync.server'
 import { PERMISSIONS } from '@/lib/permissions/permissions'
 import { hasPermission } from '@/lib/auth/types'
 import { UserError } from '@/lib/errors/user-error'
 import { dec, formatBdt, formatUsd } from '@/lib/money/money'
 import { assignSchema, releaseSchema, transferSchema } from '@/schemas/ad-account'
+import { clientDollarDue } from '@/server/clients/dollar-dues.service'
 import type {
   AdAccount,
   AdAccountClient,
@@ -82,16 +89,10 @@ export const listClientAccountsFn = createServerFn({ method: 'GET' })
       .eq('organization_id', actor.organizationId)
     if (error) throw new Error(error.message)
 
-    // current_due is ledger-derived (spec §35), never a stored column — one
-    // client_financials() call since every row here shares the same
-    // client_id (single-client RPC, not the bulk all_client_dues()).
-    const { data: financials } = await admin.rpc('client_financials', {
-      p_client_id: data.client_id,
-    })
-    const currentDue = String(
-      (financials as Array<{ current_due: string | number }> | null)?.[0]
-        ?.current_due ?? '0',
-    )
+    // The due is ledger-derived in dollars (spec §35), never a stored
+    // column — one client_financials_usd() call, since every row here shares
+    // the same client_id.
+    const currentDueUsd = await clientDollarDue(admin, data.client_id)
 
     const parsed = (rows ?? []) as unknown as Array<{
       account: AdAccount | null
@@ -103,7 +104,7 @@ export const listClientAccountsFn = createServerFn({ method: 'GET' })
             {
               ...r.account,
               current_client: r.client
-                ? { ...r.client, current_due: currentDue }
+                ? { ...r.client, current_due_usd: currentDueUsd }
                 : null,
             },
           ]
@@ -173,13 +174,30 @@ export const assignAccountFn = createServerFn({ method: 'POST' })
  * figures (release.service.ts). */
 export const releasePreviewFn = createServerFn({ method: 'GET' })
   .validator(z.object({ ad_account_id: z.uuid() }))
-  .handler(async ({ data }): Promise<ReleasePreview & { canRefund: boolean }> => {
-    const actor = await requireAdmin(PERMISSIONS.AD_ACCOUNTS_ASSIGN)
-    const admin = getSupabaseAdminClient()
-    await loadAccessibleAdAccount(admin, data.ad_account_id, actor.organizationId)
-    const preview = await releasePreview(admin, data.ad_account_id)
-    return { ...preview, canRefund: hasPermission(actor, PERMISSIONS.ADJUSTMENTS_CREATE) }
-  })
+  .handler(
+    async ({
+      data,
+    }): Promise<ReleasePreview & { canRefund: boolean; consumption: ConsumptionBucket | null; consumptionLive: boolean }> => {
+      const actor = await requireAdmin(PERMISSIONS.AD_ACCOUNTS_ASSIGN)
+      const admin = getSupabaseAdminClient()
+      await loadAccessibleAdAccount(admin, data.ad_account_id, actor.organizationId)
+      const preview = await releasePreview(admin, data.ad_account_id)
+      // Consumption billing (000077): nothing is refunded — the client owes
+      // what was spent, and unused credit simply stops being theirs.
+      const live = await consumptionLive(admin, actor.organizationId)
+      let consumption: ConsumptionBucket | null = null
+      if (live && preview.client) {
+        const buckets = await consumptionBuckets(admin, actor.organizationId, preview.client.id)
+        consumption = buckets.find((b) => b.ad_account_id === data.ad_account_id) ?? null
+      }
+      return {
+        ...preview,
+        canRefund: !live && hasPermission(actor, PERMISSIONS.ADJUSTMENTS_CREATE),
+        consumption,
+        consumptionLive: live,
+      }
+    },
+  )
 
 /** The RPC's refusals are raised as "CODE: message" (000071) — the admin can
  * act on those, so they're UserErrors; anything else is a real failure. */
@@ -200,6 +218,18 @@ export const releaseAccountFn = createServerFn({ method: 'POST' })
       data.ad_account_id,
       actor.organizationId,
     )
+
+    // Consumption billing (000077): post today's spend first, so the client
+    // is charged for it and the credit reversal sees the real remaining.
+    // There's no refund — the client keeps owing what it spent, or keeps its
+    // advance for its other accounts.
+    const live = await consumptionLive(admin, actor.organizationId)
+    if (live) {
+      if (data.balance_action === 'REFUND') {
+        throw new UserError('Unused credit is no longer refunded — the client is billed on what it spends')
+      }
+      await syncAccountBeforeHandover(admin, actor.organizationId, data.ad_account_id)
+    }
 
     let refundUsd: string | null = null
     let usdRate: string | null = null
@@ -228,7 +258,7 @@ export const releaseAccountFn = createServerFn({ method: 'POST' })
       p_actor: actor.id,
       p_organization_id: actor.organizationId,
       p_notes: data.notes ?? null,
-      p_balance_action: data.balance_action,
+      p_balance_action: live ? 'NONE' : data.balance_action,
       p_unused_usd: data.unused_usd ?? null,
       p_refund_usd: refundUsd,
       p_usd_rate: usdRate,
@@ -277,6 +307,12 @@ export const transferAccountFn = createServerFn({ method: 'POST' })
       data.ad_account_id,
       actor.organizationId,
     )
+    // Consumption billing: charge the losing client for today's spend so far
+    // before the account changes hands (000077).
+    if (await consumptionLive(admin, actor.organizationId)) {
+      await loadAccessibleAdAccount(admin, data.ad_account_id, actor.organizationId)
+      await syncAccountBeforeHandover(admin, actor.organizationId, data.ad_account_id)
+    }
 
     const { data: id, error } = await admin.rpc('transfer_ad_account', {
       p_account_id: data.ad_account_id,

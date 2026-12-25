@@ -9,6 +9,8 @@ import {
   listMyLimitRequestsFn,
 } from '@/server/limit-requests/limit-request.fns'
 import { listMyAccountsMetaRemainingFn } from '@/server/meta/meta.fns'
+import { myConsumptionFn } from '@/server/finance/consumption.fns'
+import { AdCreditSummary, ConsumptionFinancialSummary } from '@/components/shared/consumption'
 import { dec, formatCurrencyAmount, formatUsd } from '@/lib/money/money'
 import { LOW_BALANCE_THRESHOLD } from '@/lib/meta/thresholds'
 import { PageHeader } from '@/components/shared/page-header'
@@ -53,6 +55,8 @@ function fmtDate(value: string): string {
 function MyAdAccountPage() {
   const { accountId } = Route.useParams()
   const canRequest = useClientCan(CLIENT_PERMISSIONS.REQUESTS_CREATE)
+  const seesBilling = useClientCan(CLIENT_PERMISSIONS.BILLING_VIEW)
+  const getConsumption = useServerFn(myConsumptionFn)
   const getAccount = useServerFn(getMyAdAccountFn)
   const listRequests = useServerFn(listMyLimitRequestsFn)
   const listRemaining = useServerFn(listMyAccountsMetaRemainingFn)
@@ -76,6 +80,16 @@ function MyAdAccountPage() {
     retry: false,
     throwOnError: false,
   })
+  // Consumption billing (000077): this account's credit and billing. Shown
+  // only once the agency has switched over (`live`).
+  const { data: consumption, isLoading: consumptionLoading } = useQuery({
+    queryKey: ['consumption', 'mine'],
+    queryFn: () => getConsumption(),
+    enabled: Boolean(account) && seesBilling,
+  })
+  const bucket = consumption?.live
+    ? consumption.buckets.find((b) => b.ad_account_id === accountId)
+    : undefined
   const r = remaining?.find((x) => x.ad_account_id === accountId)
   const low =
     r?.currency === 'USD' && r.remaining != null && dec(r.remaining).lte(LOW_BALANCE_THRESHOLD)
@@ -134,6 +148,16 @@ function MyAdAccountPage() {
         </TabsList>
 
         <TabsContent value="overview" className="flex flex-col gap-4 pt-2">
+          {consumption?.live && (
+            <div className="space-y-4">
+              <AdCreditSummary
+                figures={bucket}
+                loading={consumptionLoading}
+                reviewCount={bucket?.needs_review ? 1 : 0}
+              />
+              <ConsumptionFinancialSummary figures={bucket} loading={consumptionLoading} />
+            </div>
+          )}
           <div className="grid gap-4 sm:grid-cols-3">
             <StatCard label="Current limit" value={formatUsd(account.current_limit_usd)} />
             <StatCard

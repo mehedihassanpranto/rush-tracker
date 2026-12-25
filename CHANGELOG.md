@@ -6,6 +6,87 @@ changes — see the "Changelog convention" note in `CLAUDE.md`.
 
 ---
 
+## 2026-12-25
+
+**Consumption billing — a client owes what its ad accounts spent**
+(`docs/CONSUMPTION_ACCOUNTING.md`; owner, Method A, `partial` dropped).
+Built and verified on staging; production switch-over waits for the owner.
+- **Migrations 000076–000077:** new ledger types (credit assignment/reversal,
+  credit moves, credit and billing adjustments, spend, usage reversal,
+  payment allocation, advance moves), `ledger_entries.ad_account_id` /
+  `reverses_entry_id` / idempotency key, `payments.ad_account_id`,
+  `advance_adjustment_requests`, and ONE calculation
+  (`consumption_effects()` → balances → client roll-ups → agency totals).
+  Everything is gated on `organizations.consumption_since` (no column
+  default); until an agency is switched, nothing changes for it.
+- **Spend:** `sync_consumption()` posts each day's Meta spend to whoever held
+  the account that day (after the nightly refresh and on demand); downward
+  revisions are reversed, never below zero. Release, transfer and Close client
+  read and sync the account's spend first.
+- **Payments** can name an ad account (client's Pay dialog, changeable at
+  approval); unallocated money is applied oldest due first, the rest stays
+  as advance. Payments beyond the due are accepted as advance.
+- **Advance adjustments** move advance between the same client's accounts —
+  posted by the agency, or requested by the client and approved. Refund
+  (Pay back) ≤ advance. **Credit and billing adjustments are owner-only.**
+- **UI (once switched):** Ad Credit Summary + Financial Summary on the client
+  page, client dashboard, Due page and ad account pages; per-account table;
+  due/advance/status on the clients and accounts lists, dashboard, Client Due
+  Report and platform support view; filterable transaction history (type,
+  client, account, dates) with reversal; Release takes back the remaining
+  credit instead of offering a refund; Close client settles nothing per
+  account.
+- **Segments:** `partial` removed from the client form (prepaid/postpaid).
+- Consumption reads page past Supabase's 1,000-row cap.
+- Tests: `consumption.test.ts` (41 live tests: the owner's table,
+  idempotency, concurrency, reversals, lump sums, advance rules, owner-only
+  adjustments, handover splits, two-agency isolation, cutover dry-run/apply),
+  e2e `consumption-billing.spec.ts` on its own switched agency.
+
+**Dependencies:** `npm audit fix` (lockfile only) — vite 8.3.5 → 8.4.6
+(GHSA-p4f5-76q4-ffq7, dev-server RCE), ws 8.23.4, semver 6.3.2.
+`npm audit --omit=dev` is back to 0. Five dev-only advisories in the vitest
+chain remain; fixing them needs a breaking vitest major bump.
+
+**Dollar ledger, part 2 — every client due in dollars** (`docs/USD_SWITCH.md`;
+owner decisions A–H, 2026-12-24). Client money is calculated in USD only;
+taka is shown as dollars × the client's own rate, never the other way round.
+- **Owes (USD) / Owes (BDT)** everywhere a client's outstanding is shown —
+  client list, client page, ad account list/detail, agency dashboard (highest
+  due), Client Due report (+ CSV, with the rate), platform support view,
+  client dashboard and Due page — with "Rate: 1 USD = ৳X" beside the taka. A
+  client without a usable rate shows dollars and "BDT rate unavailable".
+- **Ledger tables** show Debit / Credit / Balance in USD, plus the taka
+  recorded on each row (what was billed or received at the time).
+- **Adjustments and payment requests are entered in dollars**, with the taka
+  previewed; adjustments show the due before and after. Neither works for a
+  client without a rate.
+- **Paying:** the Due page and Pay dialog cap the taka at dollars owed × rate,
+  less payments awaiting review — the same cap `submit_payment` now applies
+  (it used the taka due before). Pending taka is shown apart, never
+  subtracted.
+- **Approving a payment:** the amount and the rate are editable for every
+  segment; the rate is pre-filled with the client's own rate (owner).
+- **Migration 000075:** dollars required on every ledger row (NOT NULL, ≥ 0),
+  `client_dues_usd()` (one agency's dollar dues, service_role only),
+  `payment_requests.requested_amount_usd` / `usd_rate`, the `submit_payment`
+  guard, and the `usd_cutover_*` functions dropped so the history conversion
+  can never run again. No backfill (every production row already has dollars).
+- **Guard:** `currency-guard.test.ts` fails on any rate division in `src/`
+  outside the entry-time payment conversion and an explained allow-list.
+- **Not changed (deferred to the Net Credit task):** Net Receivable / Amount
+  Payable still start from the taka due ÷ rate, so their "Outstanding" can
+  differ from Owes (USD) by a few dollars for a client billed at more than
+  one rate.
+- Tests: `currency-guard.test.ts`, `running-balance.test.ts` (dollars),
+  `client-usd-ledger.test.ts` part 2 (live: NOT NULL, rate changes don't move
+  a payment's dollars, `client_dues_usd` scoping, the pay cap), e2e
+  `usd-switch.spec.ts`.
+
+PR #48's e2e: the close/payback dialogs say "= ৳…" since the currency module,
+so `client-close.spec.ts` was updated (its failure had also left an extra
+client behind, which failed `subscription.spec.ts`).
+
 ## 2026-12-24
 
 **Pay back and Close client live.** Migrations 000073–000074 were applied to

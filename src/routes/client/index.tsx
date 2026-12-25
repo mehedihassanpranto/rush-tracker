@@ -11,11 +11,14 @@ import {
 } from '@/server/dashboard/dashboard.fns'
 import type { ClientDashboardStats } from '@/server/dashboard/dashboard.fns'
 import { myNetPayableFn } from '@/server/finance/net-due.fns'
+import { myConsumptionFn } from '@/server/finance/consumption.fns'
+import { AdCreditSummary, ConsumptionFinancialSummary } from '@/components/shared/consumption'
 import { setActiveClientFn } from '@/server/auth/portal-session.fns'
 import { formatBdt, formatUsd } from '@/lib/money/money'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { StatStrip } from '@/components/shared/stat-strip'
+import { owesStats } from '@/components/shared/owes'
 import { NetDueCards } from '@/components/shared/net-due-cards'
 import { PeriodSection } from '@/components/dashboard/period-section'
 import { StatusBadge } from '@/components/shared/status-badge'
@@ -26,22 +29,21 @@ export const Route = createFileRoute('/client/')({
 })
 
 type StatKey = keyof ClientDashboardStats
-type Money = 'bdt' | 'usd'
 
 const SUMMARY: Array<{
   label: string
   stat: StatKey
-  money?: Money
-  dueStyle?: boolean
+  usd?: boolean
+  /** Needs billing.view (the server sends null without it). */
+  billing?: boolean
   to?: string
 }> = [
   { label: 'Active ad accounts', stat: 'activeAccounts', to: '/client/ad-accounts' },
   { label: 'Pending limit requests', stat: 'pendingLimitRequests', to: '/client/limit-requests' },
-  { label: 'Total approved limit', stat: 'totalApprovedUsd', money: 'usd' },
-  { label: 'Total billed', stat: 'totalBilledBdt', money: 'bdt' },
-  { label: 'Total paid', stat: 'totalPaidBdt', money: 'bdt', to: '/client/due' },
-  { label: 'Current due', stat: 'currentDueBdt', money: 'bdt', dueStyle: true, to: '/client/due' },
-  // The USD due is "Outstanding" in the Amount Payable row above.
+  { label: 'Total approved limit', stat: 'totalApprovedUsd', usd: true },
+  { label: 'Total billed (USD)', stat: 'totalBilledUsd', usd: true, billing: true },
+  { label: 'Total paid (USD)', stat: 'totalPaidUsd', usd: true, billing: true, to: '/client/due' },
+  // Then Owes (USD) / Owes (BDT) — owesStats().
 ]
 
 function ClientDashboard() {
@@ -53,6 +55,7 @@ function ClientDashboard() {
   const getStats = useServerFn(clientDashboardStatsFn)
   const getSections = useServerFn(clientDashboardSectionsFn)
   const getNetPayable = useServerFn(myNetPayableFn)
+  const getConsumption = useServerFn(myConsumptionFn)
   const switchClient = useServerFn(setActiveClientFn)
 
   // A hard navigation, not router.invalidate() — every query on every
@@ -77,13 +80,23 @@ function ClientDashboard() {
     queryKey: ['client-dashboard-sections'],
     queryFn: () => getSections(),
   })
+  // Consumption billing (000077): once the agency switches over, the client
+  // is billed on what each ad account spends and these summaries replace
+  // Amount Payable and the Owes figures.
+  const { data: consumption, isLoading: consumptionLoading } = useQuery({
+    queryKey: ['consumption', 'mine'],
+    queryFn: () => getConsumption(),
+    enabled: seesBilling,
+  })
+  const live = consumption?.live === true
   // Amount Payable = Outstanding − Available Ad Credit, computed on the
   // server (net-due.fns.ts) from the ledger due and live Meta figures.
+  // Old model only.
   const { data: netPayable, isLoading: netLoading } = useQuery({
     queryKey: ['my-net-payable'],
     queryFn: () => getNetPayable(),
     retry: false,
-    enabled: seesBilling,
+    enabled: seesBilling && consumption !== undefined && !live,
   })
 
   return (
@@ -131,38 +144,59 @@ function ClientDashboard() {
         )}
       </div>
 
-      {seesBilling && (
-        <NetDueCards audience="client" figures={netPayable} loading={netLoading} />
-      )}
+      {seesBilling &&
+        (live ? (
+          <div className="space-y-4">
+            <AdCreditSummary
+              figures={consumption.client}
+              reviewCount={consumption.client.review_accounts}
+            />
+            <ConsumptionFinancialSummary
+              figures={consumption.client}
+              unallocatedUsd={consumption.client.unallocated_usd}
+            />
+          </div>
+        ) : (
+          <NetDueCards
+            audience="client"
+            figures={netPayable}
+            loading={netLoading || consumptionLoading}
+          />
+        ))}
 
       {/* Spent / approved / paid for a chosen period. */}
-      <PeriodSection audience="client" />
+      <PeriodSection audience="client" consumptionLive={live} />
 
       {/* Counts and ledger totals in one strip — the cards above are the
           headline figures. */}
       <StatStrip
         loading={isLoading}
-        stats={SUMMARY.filter((item) => seesBilling || item.money !== 'bdt').map((item) => {
-          const raw = stats?.[item.stat] ?? undefined
-          return {
-            label: item.label,
-            value:
-              raw === undefined || raw === null
-                ? '—'
-                : item.money === 'bdt'
-                  ? formatBdt(raw)
-                  : item.money === 'usd'
+        stats={[
+          // Switched over: the summaries above carry every money figure.
+          ...SUMMARY.filter((item) =>
+            live ? !item.billing && !item.usd : seesBilling || !item.billing,
+          ).map((item) => {
+            const raw = stats?.[item.stat] ?? undefined
+            return {
+              label: item.label,
+              value:
+                raw === undefined || raw === null
+                  ? '—'
+                  : item.usd
                     ? formatUsd(raw)
                     : Number(raw).toLocaleString(),
-            to: item.to,
-            tone:
-              item.dueStyle && raw != null
-                ? Number(raw) > 0
-                  ? ('due' as const)
-                  : ('clear' as const)
-                : undefined,
-          }
-        })}
+              to: item.to,
+            }
+          }),
+          ...(seesBilling && !live
+            ? stats?.currentDueUsd != null
+              ? owesStats(stats.currentDueUsd, stats.usdRate).map((s) => ({ ...s, to: '/client/due' }))
+              : [
+                  { label: 'Owes (USD)', value: '—' },
+                  { label: 'Owes (BDT)', value: '—' },
+                ]
+            : []),
+        ]}
       />
 
       <div className="grid gap-4 lg:grid-cols-2">
@@ -225,8 +259,10 @@ function ClientDashboard() {
               {sections?.paymentRequests.map((r) => (
                 <li key={r.id} className="flex items-center justify-between py-2">
                   <span className="font-mono text-xs">{r.request_number}</span>
-                  <span className="font-medium">
-                    {formatBdt(r.requested_amount_bdt)}
+                  <span className="num font-medium">
+                    {r.requested_amount_usd != null
+                      ? formatUsd(r.requested_amount_usd)
+                      : formatBdt(r.requested_amount_bdt)}
                   </span>
                   <StatusBadge status={r.status} />
                 </li>
@@ -268,10 +304,10 @@ function ClientDashboard() {
                   <span className="text-muted-foreground">
                     {e.description ?? '—'}
                   </span>
-                  <span className="font-medium">
-                    {Number(e.debit_bdt) > 0
-                      ? `+${formatBdt(e.debit_bdt)}`
-                      : `−${formatBdt(e.credit_bdt)}`}
+                  <span className="num font-medium">
+                    {Number(e.debit_usd) > 0
+                      ? `+${formatUsd(e.debit_usd)}`
+                      : `−${formatUsd(e.credit_usd)}`}
                   </span>
                 </li>
               ))}

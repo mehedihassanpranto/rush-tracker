@@ -5,7 +5,7 @@ import { Loader2, Upload } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { submitPaymentFn } from '@/server/payments/payment.fns'
-import { formatBdt } from '@/lib/money/money'
+import { formatBdt, formatBdtOf, formatRate, formatUsd } from '@/lib/money/currency'
 import {
   ALLOWED_PROOF_MIME,
   MAX_PROOF_BYTES,
@@ -32,22 +32,39 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 
+const ANY_ACCOUNT = '__any__'
+
 /**
- * Client submits a payment with proof (spec §42, §44). While pending, the due
- * does not change. Amount cannot exceed the outstanding shown.
+ * Client submits a payment with proof (spec §42, §44). It pays in TAKA; the
+ * due is in dollars and the taka converts once, when the payment is approved
+ * (docs/USD_SWITCH.md). While pending, the due does not change. The amount
+ * can't exceed what's still payable (dollars owed × rate, less payments
+ * awaiting review) — submit_payment enforces the same cap.
  */
 export function PayDialog({
   open,
   onOpenChange,
-  outstanding,
+  owesUsd,
+  rate,
+  maxBdt,
   presetAmount,
   paymentRequestId,
+  accounts,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
-  outstanding: string
+  /** What the client owes, in dollars. */
+  owesUsd: string
+  /** The client's taka per dollar, or null when it can't convert. */
+  rate: string | null
+  /** The most taka it can submit now; null = no rate, so no taka cap here
+   * (the server still refuses a payment with nothing owed). */
+  maxBdt: string | null
   presetAmount?: string
   paymentRequestId?: string
+  /** Consumption billing: the client's ad accounts it may pay for. Given →
+   * an optional "Pay for" picker; none chosen = applied oldest due first. */
+  accounts?: { id: string; label: string; dueUsd: string }[]
 }) {
   const queryClient = useQueryClient()
   const submit = useServerFn(submitPaymentFn)
@@ -58,9 +75,11 @@ export function PayDialog({
   const [reference, setReference] = useState('')
   const [note, setNote] = useState('')
   const [file, setFile] = useState<File | null>(null)
+  const [accountId, setAccountId] = useState<string>(ANY_ACCOUNT)
 
   useEffect(() => {
     if (open) {
+      setAccountId(ANY_ACCOUNT)
       setAmount(presetAmount ?? '')
       setMethod('UCB')
       setReference('')
@@ -70,12 +89,11 @@ export function PayDialog({
   }, [open, presetAmount])
 
   const amountNum = Number(amount)
-  const outstandingNum = Number(outstanding)
   const amountValid =
     amount !== '' &&
     Number.isFinite(amountNum) &&
     amountNum > 0 &&
-    amountNum <= outstandingNum
+    (maxBdt == null || amountNum <= Number(maxBdt))
   const canSubmit = amountValid && file !== null
 
   const mutation = useMutation({
@@ -89,6 +107,8 @@ export function PayDialog({
           transaction_reference: reference || undefined,
           note: note || undefined,
           payment_request_id: paymentRequestId,
+          ad_account_id:
+            accounts && accountId !== ANY_ACCOUNT ? accountId : undefined,
           file_name: file.name,
           mime_type: file.type as (typeof ALLOWED_PROOF_MIME)[number],
           data_base64,
@@ -101,6 +121,7 @@ export function PayDialog({
       void queryClient.invalidateQueries({ queryKey: ['my-payments'] })
       void queryClient.invalidateQueries({ queryKey: ['my-payment-requests'] })
       void queryClient.invalidateQueries({ queryKey: ['client-dashboard-stats'] })
+      void queryClient.invalidateQueries({ queryKey: ['consumption'] })
       onOpenChange(false)
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : 'Failed'),
@@ -126,8 +147,16 @@ export function PayDialog({
         <DialogHeader>
           <DialogTitle>Make a payment</DialogTitle>
           <DialogDescription>
-            Outstanding due: {formatBdt(outstanding)}. Your payment is reviewed
-            before it reduces your due.
+            You owe <span className="num">{formatUsd(owesUsd)}</span>
+            {formatBdtOf(owesUsd, rate) != null && (
+              <>
+                {' '}
+                (<span className="num">{formatBdtOf(owesUsd, rate)}</span> at{' '}
+                {formatRate(rate!)} per $1)
+              </>
+            )}
+            . Pay in taka — it's converted to dollars at your rate when the
+            payment is approved.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
@@ -144,7 +173,9 @@ export function PayDialog({
               />
               {amount !== '' && !amountValid && (
                 <p className="text-xs text-destructive">
-                  Enter an amount up to {formatBdt(outstanding)}.
+                  {maxBdt == null
+                    ? 'Enter an amount above zero.'
+                    : `Enter an amount up to ${formatBdt(maxBdt)}.`}
                 </p>
               )}
             </div>
@@ -169,6 +200,28 @@ export function PayDialog({
               </Select>
             </div>
           </div>
+
+          {accounts && accounts.length > 0 && (
+            <div className="space-y-2">
+              <Label>Pay for (optional)</Label>
+              <Select value={accountId} onValueChange={setAccountId}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ANY_ACCOUNT}>
+                    Any ad account — oldest due first
+                  </SelectItem>
+                  {accounts.map((a) => (
+                    <SelectItem key={a.id} value={a.id}>
+                      {a.label}
+                      {Number(a.dueUsd) > 0 && ` — due ${formatUsd(a.dueUsd)}`}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
 
           <div className="space-y-2">
             <Label>Transaction reference (optional)</Label>

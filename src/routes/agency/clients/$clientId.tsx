@@ -12,6 +12,7 @@ import {
   Pencil,
   Plus,
   SlidersHorizontal,
+  Wallet,
 } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -34,6 +35,20 @@ import { clientDollarBalanceFn } from '@/server/clients/client-close.fns'
 import { listClientLimitRequestsFn } from '@/server/limit-requests/limit-request.fns'
 import { listUsableMetaAdAccountsFn } from '@/server/meta/meta.fns'
 import { clientNetReceivableFn } from '@/server/finance/net-due.fns'
+import { clientConsumptionFn } from '@/server/finance/consumption.fns'
+import {
+  AdCreditSummary,
+  ConsumptionAccountsTable,
+  ConsumptionFinancialSummary,
+} from '@/components/shared/consumption'
+import {
+  AdjustAdvanceDialog,
+  AllocatePaymentDialog,
+  BillingAdjustmentDialog,
+  CreditAdjustmentDialog,
+} from '@/components/shared/consumption-dialogs'
+import { AdvanceRequests } from '@/components/shared/advance-requests'
+import { TransactionHistory } from '@/components/shared/transaction-history'
 import { dec, formatBdt, formatCurrencyAmount, formatUsd } from '@/lib/money/money'
 import { LOW_BALANCE_THRESHOLD, META_DUE_THRESHOLD } from '@/lib/meta/thresholds'
 import { hasPermission } from '@/lib/auth/types'
@@ -48,6 +63,7 @@ import { AssignAccountDialog } from '@/components/admin/client/assign-account-di
 import { AddLoginDialog } from '@/components/admin/client/add-login-dialog'
 import { EditLoginDialog } from '@/components/admin/client/edit-login-dialog'
 import { ResetMfaDialog } from '@/components/security/reset-mfa-dialog'
+import { OwesStacked } from '@/components/shared/owes'
 import { CreateAdjustmentDialog } from '@/components/admin/adjustment/create-adjustment-dialog'
 import { ReverseDialog } from '@/components/admin/adjustment/reverse-dialog'
 import { RequestPaymentDialog } from '@/components/admin/payment/request-payment-dialog'
@@ -129,6 +145,9 @@ function ClientDetailPage() {
   const canPayback = hasPermission(user, PERMISSIONS.PAYMENTS_APPROVE)
   const canCloseClient =
     canManageClient && canAssign && canAdjust
+  // Consumption billing (000077): credit and billing adjustments are the
+  // agency owner's alone (the server and database check it too).
+  const isOwner = user?.role === 'SUPER_ADMIN'
 
   const queryClient = useQueryClient()
   const getClient = useServerFn(getClientFn)
@@ -141,6 +160,7 @@ function ClientDetailPage() {
   const listAdjustments = useServerFn(listAdjustmentsFn)
   const listLimitRequests = useServerFn(listClientLimitRequestsFn)
   const getDollarBalance = useServerFn(clientDollarBalanceFn)
+  const getConsumption = useServerFn(clientConsumptionFn)
   const setMembershipStatus = useServerFn(setClientMembershipStatusFn)
 
   const [editOpen, setEditOpen] = useState(false)
@@ -150,6 +170,9 @@ function ClientDetailPage() {
   const [requestPayOpen, setRequestPayOpen] = useState(false)
   const [paybackOpen, setPaybackOpen] = useState(false)
   const [closeOpen, setCloseOpen] = useState(false)
+  const [billingDialog, setBillingDialog] = useState<
+    'advance' | 'allocate' | 'credit' | 'billing' | null
+  >(null)
   const [editLoginTarget, setEditLoginTarget] = useState<ClientUserRow | null>(
     null,
   )
@@ -162,13 +185,28 @@ function ClientDetailPage() {
     queryKey: ['client', clientId],
     queryFn: () => getClient({ data: { id: clientId } }),
   })
-  const { data: financials } = useQuery({
-    queryKey: ['client-financials', clientId],
-    queryFn: () => getFinancials({ data: { client_id: clientId } }),
-  })
   const { data: accounts } = useQuery({
     queryKey: ['client-accounts', clientId],
     queryFn: () => listAccounts({ data: { client_id: clientId } }),
+  })
+  // Consumption billing: per-account credit and billing (000077). `live` is
+  // false until the agency is switched over — then the old figures show.
+  const { data: consumption, isLoading: consumptionLoading } = useQuery({
+    queryKey: ['consumption', 'client', clientId],
+    queryFn: () => getConsumption({ data: { client_id: clientId } }),
+  })
+  const live = consumption?.live === true
+  const buckets = consumption?.buckets ?? []
+  const dueByAccount = new Map(
+    buckets.filter((b) => b.ad_account_id).map((b) => [b.ad_account_id as string, b]),
+  )
+  const unallocated = consumption?.client.unallocated_usd ?? '0'
+  // The old due model's reads, only while the agency isn't switched over.
+  const oldModel = consumption !== undefined && !live
+  const { data: financials } = useQuery({
+    queryKey: ['client-financials', clientId],
+    queryFn: () => getFinancials({ data: { client_id: clientId } }),
+    enabled: oldModel,
   })
   // Pay back shows only while the client holds a credit (dollar due < 0).
   const { data: dollarBalance } = useQuery({
@@ -213,6 +251,7 @@ function ClientDetailPage() {
     queryKey: ['client-net-receivable', clientId],
     queryFn: () => getNetReceivable({ data: { client_id: clientId } }),
     retry: false,
+    enabled: oldModel,
   })
   // Sum of Meta Due across this client's own linked accounts, same USD-only
   // gate as the unused ad balance.
@@ -256,7 +295,7 @@ function ClientDetailPage() {
   const { data: ledger } = useQuery({
     queryKey: ['client-ledger', clientId],
     queryFn: () => listLedger({ data: { client_id: clientId } }),
-    enabled: canSeeLedger,
+    enabled: canSeeLedger && oldModel,
   })
   const { data: adjustments } = useQuery({
     queryKey: ['adjustments', clientId],
@@ -290,11 +329,43 @@ function ClientDetailPage() {
             Request payment
           </Button>
         )}
-        {canAdjust && (
+        {canAdjust && !live && (
           <Button variant="outline" onClick={() => setAdjustOpen(true)}>
             <SlidersHorizontal className="size-4" />
             Adjustment
           </Button>
+        )}
+        {live && (canPayback || isOwner) && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline">
+                <Wallet className="size-4" />
+                Billing
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              {canPayback && (
+                <DropdownMenuItem onSelect={() => setBillingDialog('advance')}>
+                  Adjust advance
+                </DropdownMenuItem>
+              )}
+              {canPayback && Number(unallocated) > 0 && (
+                <DropdownMenuItem onSelect={() => setBillingDialog('allocate')}>
+                  Apply unallocated payment
+                </DropdownMenuItem>
+              )}
+              {isOwner && (
+                <DropdownMenuItem onSelect={() => setBillingDialog('credit')}>
+                  Credit adjustment
+                </DropdownMenuItem>
+              )}
+              {isOwner && (
+                <DropdownMenuItem onSelect={() => setBillingDialog('billing')}>
+                  Billing adjustment
+                </DropdownMenuItem>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
         )}
         {canPayback && holdsCredit && (
           <Button variant="outline" onClick={() => setPaybackOpen(true)}>
@@ -327,14 +398,29 @@ function ClientDetailPage() {
         <StatusBadge status={client.status} />
       </div>
 
-      {financials && (
-        <div className="mb-6">
-          <FinancialSummary
-            financials={financials}
-            totalMetaDueUsd={totalMetaDueUsd}
-            net={{ audience: 'agency', figures: netReceivable, loading: netLoading }}
+      {live ? (
+        <div className="mb-6 space-y-4">
+          <AdCreditSummary
+            figures={consumption?.client}
+            loading={consumptionLoading}
+            reviewCount={consumption?.client.review_accounts ?? 0}
+          />
+          <ConsumptionFinancialSummary
+            figures={consumption?.client}
+            loading={consumptionLoading}
+            unallocatedUsd={unallocated}
           />
         </div>
+      ) : (
+        financials && (
+          <div className="mb-6">
+            <FinancialSummary
+              financials={financials}
+              totalMetaDueUsd={totalMetaDueUsd}
+              net={{ audience: 'agency', figures: netReceivable, loading: netLoading }}
+            />
+          </div>
+        )
       )}
 
       <Tabs defaultValue="overview">
@@ -360,9 +446,20 @@ function ClientDetailPage() {
         </TabsList>
 
         <TabsContent value="overview" className="flex flex-col gap-6 pt-4">
+          {live && (
+            <section className="space-y-2" aria-label="Ad accounts — credit and billing">
+              <h2 className="text-sm font-medium text-muted-foreground">
+                Ad accounts — credit and billing
+              </h2>
+              <ConsumptionAccountsTable buckets={buckets} linkTo="agency" />
+            </section>
+          )}
+          {live && (
+            <AdvanceRequests mode={{ kind: 'agency', clientId, canApprove: canPayback }} />
+          )}
           {/* Spent / approved / paid for a chosen period — the same figures
               this client sees on its own dashboard. */}
-          <PeriodSection audience="agency" clientId={clientId} />
+          <PeriodSection audience="agency" clientId={clientId} consumptionLive={live} />
 
           <Card>
             <CardHeader>
@@ -402,7 +499,7 @@ function ClientDetailPage() {
                 <TableRow>
                   <TableHead>Code</TableHead>
                   <TableHead>Account</TableHead>
-                  <TableHead className="text-right">Current balance</TableHead>
+                  <TableHead className="text-right">{live ? 'Due (USD / BDT)' : 'Owes (USD / BDT)'}</TableHead>
                   <TableHead className="text-right">Per USD</TableHead>
                   <TableHead className="text-right">Current limit</TableHead>
                   <TableHead className="text-right">Remaining</TableHead>
@@ -455,9 +552,21 @@ function ClientDetailPage() {
                       </div>
                     </TableCell>
                     <TableCell className="text-right text-muted-foreground">
-                      {a.current_client
-                        ? formatBdt(a.current_client.current_due)
-                        : '—'}
+                      {live ? (
+                        <span className="inline-flex flex-col items-end leading-tight">
+                          <span className="num">{formatUsd(dueByAccount.get(a.id)?.due_usd ?? '0')}</span>
+                          {dueByAccount.get(a.id)?.due_bdt != null && Number(dueByAccount.get(a.id)?.due_usd) > 0 && (
+                            <span className="num text-xs">{formatBdt(dueByAccount.get(a.id)!.due_bdt!)}</span>
+                          )}
+                        </span>
+                      ) : a.current_client ? (
+                        <OwesStacked
+                          usd={a.current_client.current_due_usd}
+                          rate={a.current_client.usd_rate}
+                        />
+                      ) : (
+                        '—'
+                      )}
                     </TableCell>
                     <TableCell className="text-right text-muted-foreground">
                       {(() => {
@@ -499,11 +608,20 @@ function ClientDetailPage() {
         </TabsContent>
 
         <TabsContent value="ledger">
-          <LedgerTable
-            entries={ledger ?? []}
-            showUsdAmount
-            onReverse={canAdjust ? (e) => setReverseEntry(e) : undefined}
-          />
+          {live ? (
+            <TransactionHistory
+              mode={{ kind: 'agency', clientId }}
+              accounts={buckets
+                .filter((b) => b.ad_account_id)
+                .map((b) => ({ id: b.ad_account_id as string, code: b.account_code, name: b.account_name }))}
+              reverse={{ allowed: canAdjust, isOwner }}
+            />
+          ) : (
+            <LedgerTable
+              entries={ledger ?? []}
+              onReverse={canAdjust ? (e) => setReverseEntry(e) : undefined}
+            />
+          )}
         </TabsContent>
 
         <TabsContent value="adjustments">
@@ -513,7 +631,8 @@ function ClientDetailPage() {
                 <TableRow>
                   <TableHead>Number</TableHead>
                   <TableHead>Type</TableHead>
-                  <TableHead className="text-right">Amount</TableHead>
+                  <TableHead className="text-right">Amount (USD)</TableHead>
+                  <TableHead className="text-right whitespace-nowrap">Taka recorded</TableHead>
                   <TableHead>Reason</TableHead>
                   <TableHead>Date</TableHead>
                 </TableRow>
@@ -521,7 +640,7 @@ function ClientDetailPage() {
               <TableBody>
                 {(adjustments?.length ?? 0) === 0 && (
                   <TableRow>
-                    <TableCell colSpan={5}>
+                    <TableCell colSpan={6}>
                       <div className="py-8 text-center text-sm text-muted-foreground">
                         No adjustments.
                       </div>
@@ -536,7 +655,10 @@ function ClientDetailPage() {
                     <TableCell>
                       <StatusBadge status={a.type} />
                     </TableCell>
-                    <TableCell className="text-right font-medium">
+                    <TableCell className="num text-right font-medium">
+                      {a.amount_usd != null ? formatUsd(a.amount_usd) : '—'}
+                    </TableCell>
+                    <TableCell className="num text-right text-muted-foreground">
                       {formatBdt(a.amount_bdt)}
                     </TableCell>
                     <TableCell className="max-w-xs truncate text-muted-foreground">
@@ -759,6 +881,35 @@ function ClientDetailPage() {
         clientId={clientId}
         clientName={client.name}
       />
+      {live && (
+        <>
+          <AdjustAdvanceDialog
+            open={billingDialog === 'advance'}
+            onOpenChange={(o) => !o && setBillingDialog(null)}
+            buckets={buckets}
+            mode={{ kind: 'agency', clientId }}
+          />
+          <AllocatePaymentDialog
+            open={billingDialog === 'allocate'}
+            onOpenChange={(o) => !o && setBillingDialog(null)}
+            clientId={clientId}
+            unallocatedUsd={unallocated}
+            buckets={buckets}
+          />
+          <CreditAdjustmentDialog
+            open={billingDialog === 'credit'}
+            onOpenChange={(o) => !o && setBillingDialog(null)}
+            clientId={clientId}
+            buckets={buckets}
+          />
+          <BillingAdjustmentDialog
+            open={billingDialog === 'billing'}
+            onOpenChange={(o) => !o && setBillingDialog(null)}
+            clientId={clientId}
+            buckets={buckets}
+          />
+        </>
+      )}
       <ReverseDialog
         open={reverseEntry !== null}
         onOpenChange={(o) => !o && setReverseEntry(null)}

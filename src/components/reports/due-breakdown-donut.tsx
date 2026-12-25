@@ -1,10 +1,11 @@
 import { useState } from 'react'
-import { dec, formatBdt } from '@/lib/money/money'
+import { dec, formatUsd } from '@/lib/money/money'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 
 type SegmentKey = 'paid' | 'due'
 
 /**
+ * In DOLLARS — the ledger's own unit (docs/USD_SWITCH.md).
  * Billed = Paid + Current Due (ledger-derived, spec §35) — so a chart of
  * all three as independent slices would double-count the total. This
  * shows the two real parts of the whole (Paid, Due) as a donut, with
@@ -88,7 +89,7 @@ export function DueBreakdownDonut({
               width={size}
               height={size}
               role="img"
-              aria-label={`Of ${formatBdt(totalBilled)} billed: ${formatBdt(totalPaid)} paid (${paidPct}%), ${formatBdt(totalDue)} due (${duePct}%)`}
+              aria-label={`Of ${formatUsd(totalBilled)} billed: ${formatUsd(totalPaid)} paid (${paidPct}%), ${formatUsd(totalDue)} due (${duePct}%)`}
             >
               <g transform={`rotate(-90 ${size / 2} ${size / 2})`}>
                 <circle
@@ -112,7 +113,7 @@ export function DueBreakdownDonut({
                     strokeDashoffset={s.dashoffset}
                     tabIndex={0}
                     role="graphics-symbol"
-                    aria-label={`${s.label}: ${formatBdt(s.value.toFixed(2))} (${s.pct}%)`}
+                    aria-label={`${s.label}: ${formatUsd(s.value.toFixed(2))} (${s.pct}%)`}
                     className="cursor-pointer outline-none transition-[stroke-width]"
                     onMouseEnter={() => setHovered(s.key)}
                     onMouseLeave={() => setHovered(null)}
@@ -127,7 +128,7 @@ export function DueBreakdownDonut({
                 <>
                   <span className="text-xs text-muted-foreground">{active.label}</span>
                   <span className="text-xl font-semibold text-foreground">
-                    {formatBdt(active.value.toFixed(2))}
+                    {formatUsd(active.value.toFixed(2))}
                   </span>
                   <span className="text-xs text-muted-foreground">{active.pct}%</span>
                 </>
@@ -135,7 +136,7 @@ export function DueBreakdownDonut({
                 <>
                   <span className="text-xs text-muted-foreground">Total Billed</span>
                   <span className="text-xl font-semibold text-foreground">
-                    {formatBdt(totalBilled)}
+                    {formatUsd(totalBilled)}
                   </span>
                 </>
               )}
@@ -148,7 +149,7 @@ export function DueBreakdownDonut({
                 key={s.key}
                 tabIndex={0}
                 role="button"
-                aria-label={`${s.label}: ${formatBdt(s.value.toFixed(2))} (${s.pct}%)`}
+                aria-label={`${s.label}: ${formatUsd(s.value.toFixed(2))} (${s.pct}%)`}
                 className="flex cursor-pointer items-center justify-between gap-3 rounded-md px-2 py-1.5 outline-none transition-colors hover:bg-muted focus-visible:bg-muted"
                 onMouseEnter={() => setHovered(s.key)}
                 onMouseLeave={() => setHovered(null)}
@@ -163,13 +164,13 @@ export function DueBreakdownDonut({
                   {s.label}
                 </span>
                 <span className="text-sm text-muted-foreground">
-                  {formatBdt(s.value.toFixed(2))}{' '}
+                  {formatUsd(s.value.toFixed(2))}{' '}
                   <span className="text-xs">({s.pct}%)</span>
                 </span>
               </div>
             ))}
             <div className="border-t pt-2 text-xs text-muted-foreground">
-              Total billed {formatBdt(totalBilled)} = paid + current due, summed
+              Total billed {formatUsd(totalBilled)} = paid + current due, summed
               across every client.
             </div>
           </div>

@@ -14,9 +14,14 @@ import {
   usdRateUsageReportFn,
 } from '@/server/reports/report.fns'
 import { agencyNetReceivableFn } from '@/server/finance/net-due.fns'
+import { agencyConsumptionFn } from '@/server/finance/consumption.fns'
+import { CONSUMPTION_STATUS_LABEL } from '@/lib/finance/consumption'
+import type { ConsumptionClient } from '@/lib/finance/consumption'
+import { ConsumptionStatusBadge } from '@/components/shared/consumption'
 import { receivableView } from '@/lib/money/net-due'
 import { dec, formatBdt, formatUsd } from '@/lib/money/money'
-import { formatRate } from '@/lib/money/currency'
+import { formatRate, usdToBdt } from '@/lib/money/currency'
+import { OwesBdt } from '@/components/shared/owes'
 import { downloadCsv } from '@/lib/csv/csv'
 import type { CsvColumn } from '@/lib/csv/csv'
 import { PageHeader } from '@/components/shared/page-header'
@@ -349,6 +354,126 @@ function ReportView<T>({
 
 type DateFilters = { from?: string; to?: string; client_id?: string }
 
+type ClientDueRow = NonNullable<Awaited<ReturnType<typeof clientDueReportFn>>>[number]
+
+/** The Client Due Report after the switch to consumption billing: credit,
+ * spend, billing and payment per client, with taka next to due and advance. */
+function ConsumptionDueReport({
+  rows,
+  isLoading,
+  byClient,
+}: {
+  rows: Array<ClientDueRow> | undefined
+  isLoading: boolean
+  byClient: Record<string, ConsumptionClient>
+}) {
+  const of = (id: string): ConsumptionClient | undefined => byClient[id]
+  const totals = (rows ?? []).reduce(
+    (acc, r) => {
+      const c = of(r.client_id)
+      return {
+        billable: acc.billable.plus(dec(c?.billable_usd ?? 0)),
+        due: acc.due.plus(dec(c?.due_usd ?? 0)),
+      }
+    },
+    { billable: dec(0), due: dec(0) },
+  )
+  return (
+    <>
+      {!isLoading && (rows?.length ?? 0) > 0 && (
+        <DueBreakdownDonut
+          totalBilled={totals.billable.toFixed(2)}
+          // The covered part of what was billed (an advance isn't "paid" spend).
+          totalPaid={totals.billable.minus(totals.due).toFixed(2)}
+          totalDue={totals.due.toFixed(2)}
+        />
+      )}
+      <ReportView
+        rows={rows}
+        isLoading={isLoading}
+        filename="client-due-report.csv"
+        rowKey={(r) => r.client_id}
+        columns={[
+          { header: 'Code', cell: (r) => r.client_code, csv: (r) => r.client_code },
+          { header: 'Client', cell: (r) => r.name, csv: (r) => r.name },
+          {
+            header: 'Status',
+            cell: (r) => <StatusBadge status={r.status} />,
+            csv: (r) => r.status,
+          },
+          {
+            header: 'Credit assigned (USD)',
+            align: 'right',
+            cell: (r) => formatUsd(of(r.client_id)?.assigned_usd ?? '0'),
+            csv: (r) => of(r.client_id)?.assigned_usd ?? '0.00',
+          },
+          {
+            header: 'Consumed (USD)',
+            align: 'right',
+            cell: (r) => formatUsd(of(r.client_id)?.consumed_usd ?? '0'),
+            csv: (r) => of(r.client_id)?.consumed_usd ?? '0.00',
+          },
+          {
+            header: 'Billable (USD)',
+            align: 'right',
+            cell: (r) => formatUsd(of(r.client_id)?.billable_usd ?? '0'),
+            csv: (r) => of(r.client_id)?.billable_usd ?? '0.00',
+          },
+          {
+            header: 'Paid (USD)',
+            align: 'right',
+            cell: (r) => formatUsd(of(r.client_id)?.paid_usd ?? '0'),
+            csv: (r) => of(r.client_id)?.paid_usd ?? '0.00',
+          },
+          {
+            header: 'Outstanding due (USD)',
+            align: 'right',
+            cell: (r) => (
+              <span className="font-medium">{formatUsd(of(r.client_id)?.due_usd ?? '0')}</span>
+            ),
+            csv: (r) => of(r.client_id)?.due_usd ?? '0.00',
+          },
+          {
+            header: 'Outstanding due (BDT)',
+            align: 'right',
+            cell: (r) => {
+              const c = of(r.client_id)
+              return c?.due_bdt != null ? formatBdt(c.due_bdt) : '—'
+            },
+            csv: (r) => of(r.client_id)?.due_bdt ?? '',
+          },
+          {
+            header: 'Advance (USD)',
+            align: 'right',
+            cell: (r) => formatUsd(of(r.client_id)?.advance_usd ?? '0'),
+            csv: (r) => of(r.client_id)?.advance_usd ?? '0.00',
+          },
+          {
+            header: 'Advance (BDT)',
+            align: 'right',
+            cell: (r) => {
+              const c = of(r.client_id)
+              return c?.advance_bdt != null ? formatBdt(c.advance_bdt) : '—'
+            },
+            csv: (r) => of(r.client_id)?.advance_bdt ?? '',
+          },
+          {
+            header: 'Rate (৳ per $1)',
+            align: 'right',
+            cell: (r) => (r.usd_rate ? formatRate(r.usd_rate) : '—'),
+            csv: (r) => r.usd_rate ?? '',
+          },
+          {
+            header: 'Payment status',
+            cell: (r) => <ConsumptionStatusBadge status={of(r.client_id)?.status ?? 'NO_ACTIVITY'} />,
+            csv: (r) => CONSUMPTION_STATUS_LABEL[of(r.client_id)?.status ?? 'NO_ACTIVITY'],
+          },
+        ]}
+      />
+    </>
+  )
+}
+
 // ---------------------------------------------------------------------------
 // Individual reports
 // ---------------------------------------------------------------------------
@@ -358,6 +483,14 @@ function ClientDueReport() {
     queryKey: ['reports', 'client-due'],
     queryFn: () => fn(),
   })
+  // Consumption billing (000077): once switched over, the report is built
+  // from what each client's ad accounts spent — ConsumptionDueReport.
+  const getConsumption = useServerFn(agencyConsumptionFn)
+  const { data: consumption } = useQuery({
+    queryKey: ['consumption', 'agency', 'reports'],
+    queryFn: () => getConsumption({ data: { view: 'reports' } }),
+  })
+  const live = consumption?.live === true
   // Unused ad balance and net per client (net-due.fns.ts) — a report is
   // exported and shared, so it carries gross, unused and net side by side.
   const getNetReceivable = useServerFn(agencyNetReceivableFn)
@@ -365,6 +498,7 @@ function ClientDueReport() {
     queryKey: ['agency-net-receivable', 'reports'],
     queryFn: () => getNetReceivable({ data: { view: 'reports' } }),
     retry: false,
+    enabled: consumption !== undefined && !live,
   })
   const netOf = (clientId: string) => net?.byClient[clientId]
   const netCell = (amount: string | undefined) => {
@@ -373,11 +507,21 @@ function ClientDueReport() {
     return v.kind === 'credit' ? `Credit ${formatBdt(v.amount)}` : formatBdt(v.amount)
   }
 
+  if (live) {
+    return (
+      <ConsumptionDueReport
+        rows={data}
+        isLoading={isLoading}
+        byClient={consumption.byClient}
+      />
+    )
+  }
+
   const totals = (data ?? []).reduce(
     (acc, r) => ({
-      billed: acc.billed.plus(dec(r.total_billed)),
-      paid: acc.paid.plus(dec(r.total_paid)),
-      due: acc.due.plus(dec(r.current_due)),
+      billed: acc.billed.plus(dec(r.total_billed_usd)),
+      paid: acc.paid.plus(dec(r.total_paid_usd)),
+      due: acc.due.plus(dec(r.current_due_usd)),
     }),
     { billed: dec(0), paid: dec(0), due: dec(0) },
   )
@@ -405,22 +549,38 @@ function ClientDueReport() {
           csv: (r) => r.status,
         },
         {
-          header: 'Billed',
+          header: 'Billed (USD)',
           align: 'right',
-          cell: (r) => formatBdt(r.total_billed),
-          csv: (r) => r.total_billed,
+          cell: (r) => formatUsd(r.total_billed_usd),
+          csv: (r) => r.total_billed_usd,
         },
         {
-          header: 'Paid',
+          header: 'Paid (USD)',
           align: 'right',
-          cell: (r) => formatBdt(r.total_paid),
-          csv: (r) => r.total_paid,
+          cell: (r) => formatUsd(r.total_paid_usd),
+          csv: (r) => r.total_paid_usd,
         },
         {
-          header: 'Gross Due',
+          header: 'Owes (USD)',
           align: 'right',
-          cell: (r) => formatBdt(r.current_due),
-          csv: (r) => r.current_due,
+          cell: (r) => <span className="font-medium">{formatUsd(r.current_due_usd)}</span>,
+          csv: (r) => r.current_due_usd,
+        },
+        {
+          header: 'Owes (BDT)',
+          align: 'right',
+          cell: (r) => <OwesBdt usd={r.current_due_usd} rate={r.usd_rate} />,
+          // Dollars × rate, to the paisa — the one taka formula.
+          csv: (r) => {
+            const taka = usdToBdt(r.current_due_usd, r.usd_rate)
+            return taka == null ? '' : dec(taka).toDecimalPlaces(2).toFixed(2)
+          },
+        },
+        {
+          header: 'Rate (৳ per $1)',
+          align: 'right',
+          cell: (r) => (r.usd_rate ? formatRate(r.usd_rate) : '—'),
+          csv: (r) => r.usd_rate ?? '',
         },
         {
           header: 'Unused Ad Balance',

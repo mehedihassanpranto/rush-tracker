@@ -6,7 +6,9 @@ import { HandCoins } from 'lucide-react'
 
 import { listMyPaymentRequestsFn } from '@/server/payment-requests/payment-request.fns'
 import { getMyDueFn } from '@/server/payments/payment.fns'
-import { formatBdt } from '@/lib/money/money'
+import { dec, formatBdt } from '@/lib/money/money'
+import { usdToBdt } from '@/lib/money/currency'
+import { OwesStacked } from '@/components/shared/owes'
 import { PageHeader } from '@/components/shared/page-header'
 import { StatusBadge } from '@/components/shared/status-badge'
 import { PayDialog } from '@/components/client/pay-dialog'
@@ -28,6 +30,13 @@ import { CLIENT_PERMISSIONS } from '@/lib/permissions/client-permissions'
 export const Route = createFileRoute('/client/payment-requests/')({
   component: MyPaymentRequestsPage,
 })
+
+/** Taka to prefill for a request: its dollars × the client's rate now (the
+ * one taka formula), to the paisa; an old taka-only request keeps its taka. */
+function presetTaka(r: PaymentRequest, rate: string | null): string {
+  const taka = r.requested_amount_usd != null ? usdToBdt(r.requested_amount_usd, rate) : null
+  return taka != null ? dec(taka).toDecimalPlaces(2).toString() : String(r.requested_amount_bdt)
+}
 
 function fmtDate(value: string | null): string {
   if (!value) return '—'
@@ -67,7 +76,7 @@ function MyPaymentRequestsPage() {
           <TableHeader>
             <TableRow>
               <TableHead>Request</TableHead>
-              <TableHead className="text-right">Amount</TableHead>
+              <TableHead className="text-right">Amount (USD / BDT)</TableHead>
               <TableHead>Message</TableHead>
               <TableHead>Due date</TableHead>
               <TableHead>Status</TableHead>
@@ -101,7 +110,11 @@ function MyPaymentRequestsPage() {
                   {r.request_number}
                 </TableCell>
                 <TableCell className="text-right font-medium">
-                  {formatBdt(r.requested_amount_bdt)}
+                  {r.requested_amount_usd != null ? (
+                    <OwesStacked usd={r.requested_amount_usd} rate={due?.usd_rate} />
+                  ) : (
+                    <span className="num">{formatBdt(r.requested_amount_bdt)}</span>
+                  )}
                 </TableCell>
                 <TableCell className="max-w-xs truncate text-muted-foreground">
                   {r.message ?? '—'}
@@ -128,8 +141,10 @@ function MyPaymentRequestsPage() {
       <PayDialog
         open={payFor !== null}
         onOpenChange={(o) => !o && setPayFor(null)}
-        outstanding={due?.outstanding ?? '0'}
-        presetAmount={payFor?.requested_amount_bdt}
+        owesUsd={due?.current_due_usd ?? '0'}
+        rate={due?.usd_rate ?? null}
+        maxBdt={due?.max_submit_bdt ?? null}
+        presetAmount={payFor ? presetTaka(payFor, due?.usd_rate ?? null) : undefined}
         paymentRequestId={payFor?.id}
       />
     </div>

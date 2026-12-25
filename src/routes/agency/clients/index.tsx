@@ -10,6 +10,9 @@ import { listUsableMetaAdAccountsFn } from '@/server/meta/meta.fns'
 import { agencyNetReceivableFn } from '@/server/finance/net-due.fns'
 import { receivableView } from '@/lib/money/net-due'
 import { dec, formatBdt, formatUsd } from '@/lib/money/money'
+import { OwesBdt } from '@/components/shared/owes'
+import { agencyConsumptionFn } from '@/server/finance/consumption.fns'
+import { ConsumptionStatusBadge } from '@/components/shared/consumption'
 import { hasPermission } from '@/lib/auth/types'
 import { PERMISSIONS } from '@/lib/permissions/permissions'
 import { PageHeader } from '@/components/shared/page-header'
@@ -53,12 +56,22 @@ function ClientsPage() {
     name: string
   } | null>(null)
 
-  // Gross receivable, unused ad balance and net per client (net-due.fns.ts).
+  // Consumption billing (000077): once switched over, each client's
+  // outstanding due and advance come from what its accounts spent.
+  const getConsumption = useServerFn(agencyConsumptionFn)
+  const { data: consumption } = useQuery({
+    queryKey: ['consumption', 'agency', 'clients'],
+    queryFn: () => getConsumption({ data: { view: 'clients' } }),
+  })
+  const live = consumption?.live === true
+  // Old model: gross receivable, unused ad balance and net per client
+  // (net-due.fns.ts).
   const getNetReceivable = useServerFn(agencyNetReceivableFn)
   const { data: net, isLoading: netLoading } = useQuery({
     queryKey: ['agency-net-receivable', 'clients'],
     queryFn: () => getNetReceivable({ data: { view: 'clients' } }),
     retry: false,
+    enabled: consumption !== undefined && !live,
   })
   const { data: clients, isLoading } = useQuery({
     queryKey: ['clients'],
@@ -141,10 +154,21 @@ function ClientsPage() {
               <TableHead>Name</TableHead>
               <TableHead>Company</TableHead>
               <TableHead className="text-center">Active accounts</TableHead>
-              <TableHead className="text-right">Gross receivable (BDT)</TableHead>
-              <TableHead className="text-right">Gross receivable (USD)</TableHead>
-              <TableHead className="text-right">Unused ad balance</TableHead>
-              <TableHead className="text-right">Net receivable (USD)</TableHead>
+              {live ? (
+                <>
+                  <TableHead className="text-right">Outstanding due (USD)</TableHead>
+                  <TableHead className="text-right">Outstanding due (BDT)</TableHead>
+                  <TableHead className="text-right">Advance (USD)</TableHead>
+                  <TableHead>Payment status</TableHead>
+                </>
+              ) : (
+                <>
+                  <TableHead className="text-right">Owes (USD)</TableHead>
+                  <TableHead className="text-right">Owes (BDT)</TableHead>
+                  <TableHead className="text-right">Unused ad balance</TableHead>
+                  <TableHead className="text-right">Net receivable (USD)</TableHead>
+                </>
+              )}
               <TableHead>Status</TableHead>
               {canManage && <TableHead className="w-10" />}
             </TableRow>
@@ -193,31 +217,59 @@ function ClientsPage() {
                 <TableCell className="num text-center">
                   {client.active_accounts}
                 </TableCell>
-                <TableCell className="num text-right font-medium">
-                  {formatBdt(client.current_due)}
-                </TableCell>
-                <TableCell className="num text-right text-muted-foreground">
-                  {formatUsd(client.current_due_usd)}
-                </TableCell>
-                <TableCell className="num text-right text-muted-foreground">
-                  {net?.byClient[client.id]
-                    ? formatUsd(net.byClient[client.id].adCreditUsd)
-                    : '—'}
-                </TableCell>
-                <TableCell className="num text-right font-medium">
-                  {(() => {
-                    const f = net?.byClient[client.id]
-                    if (!f) return netLoading ? '…' : '—'
-                    const v = receivableView(f.netUsd)
-                    return v.kind === 'credit' ? (
-                      <span className="text-emerald-600 dark:text-emerald-400">
-                        Credit {formatUsd(v.amount)}
-                      </span>
-                    ) : (
-                      formatUsd(v.amount)
+                {live ? (
+                  (() => {
+                    const c = consumption.byClient[client.id]
+                    return (
+                      <>
+                        <TableCell
+                          className={`num text-right font-medium ${
+                            c && Number(c.due_usd) > 0 ? 'text-red-600 dark:text-red-400' : ''
+                          }`}
+                        >
+                          {formatUsd(c?.due_usd ?? '0')}
+                        </TableCell>
+                        <TableCell className="num text-right text-muted-foreground">
+                          {c?.due_bdt != null && Number(c.due_usd) > 0 ? formatBdt(c.due_bdt) : '—'}
+                        </TableCell>
+                        <TableCell className="num text-right text-muted-foreground">
+                          {c && Number(c.advance_usd) > 0 ? formatUsd(c.advance_usd) : '—'}
+                        </TableCell>
+                        <TableCell>
+                          <ConsumptionStatusBadge status={c?.status ?? 'NO_ACTIVITY'} />
+                        </TableCell>
+                      </>
                     )
-                  })()}
-                </TableCell>
+                  })()
+                ) : (
+                  <>
+                    <TableCell className="num text-right font-medium">
+                      {formatUsd(client.current_due_usd)}
+                    </TableCell>
+                    <TableCell className="text-right text-muted-foreground">
+                      <OwesBdt usd={client.current_due_usd} rate={client.usd_rate} />
+                    </TableCell>
+                    <TableCell className="num text-right text-muted-foreground">
+                      {net?.byClient[client.id]
+                        ? formatUsd(net.byClient[client.id].adCreditUsd)
+                        : '—'}
+                    </TableCell>
+                    <TableCell className="num text-right font-medium">
+                      {(() => {
+                        const f = net?.byClient[client.id]
+                        if (!f) return netLoading ? '…' : '—'
+                        const v = receivableView(f.netUsd)
+                        return v.kind === 'credit' ? (
+                          <span className="text-emerald-600 dark:text-emerald-400">
+                            Credit {formatUsd(v.amount)}
+                          </span>
+                        ) : (
+                          formatUsd(v.amount)
+                        )
+                      })()}
+                    </TableCell>
+                  </>
+                )}
                 <TableCell>
                   <StatusBadge status={client.status} />
                 </TableCell>

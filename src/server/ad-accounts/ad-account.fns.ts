@@ -10,6 +10,7 @@ import {
 import { requireAdmin } from '@/server/auth/guards.server'
 import { writeAudit } from '@/server/audit/audit.service'
 import { assertPlanAllows } from '@/server/subscription/plan-limits.service'
+import { clientDollarDue, organizationDollarDues } from '@/server/clients/dollar-dues.service'
 import { PERMISSIONS } from '@/lib/permissions/permissions'
 import {
   adAccountCreateSchema,
@@ -48,32 +49,18 @@ async function currentClientMap(
     ...new Set(rows.flatMap((r) => (r.client ? [r.client.id] : []))),
   ]
 
-  // current_due is ledger-derived (spec §35), never a stored column. A
-  // single client (the account detail page's [data.id] call) uses the
-  // cheap single-client client_financials() RPC instead of paying for the
-  // bulk all_client_dues() aggregate just to resolve one row; the list
-  // page's many-clients call still uses the bulk RPC (one round trip either
-  // way, never O(accounts) due lookups). client_financials() takes an
-  // explicit client_id already scoped to this org via the
-  // ad_account_assignments filter above, so it needs no org param itself.
+  // The due is ledger-derived in DOLLARS (spec §35, 000075), never a stored
+  // column. A single client (the account detail page) uses the single-client
+  // client_financials_usd(); the list page's many clients use the bulk,
+  // organization-scoped client_dues_usd() — one round trip either way.
+  // client_financials_usd() takes a client_id already scoped to this org by
+  // the ad_account_assignments filter above.
   const dueByClient = new Map<string, string>()
   if (distinctClientIds.length === 1) {
-    const { data: financials } = await admin.rpc('client_financials', {
-      p_client_id: distinctClientIds[0],
-    })
-    const due = (
-      financials as Array<{ current_due: string | number }> | null
-    )?.[0]?.current_due
-    dueByClient.set(distinctClientIds[0], String(due ?? '0'))
+    dueByClient.set(distinctClientIds[0], await clientDollarDue(admin, distinctClientIds[0]))
   } else if (distinctClientIds.length > 1) {
-    const { data: dueRows } = await admin.rpc('all_client_dues', {
-      p_organization_id: organizationId,
-    })
-    for (const r of (dueRows ?? []) as Array<{
-      client_id: string
-      current_due: string | number
-    }>) {
-      dueByClient.set(r.client_id, String(r.current_due))
+    for (const r of await organizationDollarDues(admin, organizationId)) {
+      dueByClient.set(r.client_id, r.current_due_usd)
     }
   }
 
@@ -81,7 +68,7 @@ async function currentClientMap(
     if (row.client) {
       map.set(row.ad_account_id, {
         ...row.client,
-        current_due: dueByClient.get(row.client.id) ?? '0',
+        current_due_usd: dueByClient.get(row.client.id) ?? '0.00',
       })
     }
   }

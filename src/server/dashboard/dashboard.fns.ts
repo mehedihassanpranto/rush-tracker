@@ -5,7 +5,13 @@ import {
   applyAdAccountScope,
 } from '@/server/ad-accounts/scope.server'
 import { requireAdmin, requireClientMembership } from '@/server/auth/guards.server'
-import { bdtToUsd, clientUsdRate } from '@/server/exchange-rates/rate.service'
+import { clientDollarFinancials, organizationDollarDues } from '@/server/clients/dollar-dues.service'
+import {
+  consumptionClientOf,
+  consumptionClients,
+  consumptionLive,
+} from '@/server/finance/consumption.service'
+import { bdtAtClientRates, sumUsd } from '@/lib/money/currency'
 import { dec } from '@/lib/money/money'
 import { PERMISSIONS } from '@/lib/permissions/permissions'
 import { CLIENT_PERMISSIONS, clientCan } from '@/lib/permissions/client-permissions'
@@ -29,8 +35,12 @@ export interface AdminDashboardStats {
   availableAccounts: number
   pendingLimitRequests: number
   pendingPaymentVerifications: number
-  totalOutstandingDueBdt: string
+  /** Σ every client's dollar due (net of credits). */
   totalOutstandingDueUsd: string
+  /** Σ each client's dollar due × its own rate (unrounded; round when shown). */
+  totalOutstandingDueBdt: string
+  /** Clients owing something with no usable rate — left out of the taka. */
+  clientsWithoutRate: number
 }
 
 /** Live counts derivable from data available so far (spec §65). Period
@@ -42,7 +52,7 @@ export const adminDashboardStatsFn = createServerFn({ method: 'GET' }).handler(
     const orgId = actor.organizationId
     const accountScope = await adAccountScope(admin, orgId)
 
-    const [clients, active, available, pending, pendingPay, due] =
+    const [clients, active, available, pending, pendingPay, dues] =
       await Promise.all([
         admin
           .from('clients')
@@ -72,41 +82,20 @@ export const adminDashboardStatsFn = createServerFn({ method: 'GET' }).handler(
           .select('*', { count: 'exact', head: true })
           .eq('status', 'PENDING')
           .eq('organization_id', orgId),
-        admin.rpc('total_outstanding_due', { p_organization_id: orgId }),
+        organizationDollarDues(admin, orgId),
       ])
 
-    const dueBdt = String(due.data ?? '0')
-
-    // Total outstanding due in USD = Σ per-client (due_bdt ÷ that client's
-    // rate), since each client now bills at its own USD rate.
-    const [{ data: rateRows }, { data: clientDues }] = await Promise.all([
-      admin.from('clients').select('id, usd_rate').eq('organization_id', orgId),
-      admin.rpc('all_client_dues', { p_organization_id: orgId }),
-    ])
-    const rateById = new Map(
-      ((rateRows ?? []) as Array<{ id: string; usd_rate: string }>).map((r) => [
-        r.id,
-        r.usd_rate,
-      ]),
-    )
-    let dueUsd = dec(0)
-    for (const row of (clientDues ?? []) as Array<{
-      client_id: string
-      current_due: string | number
-    }>) {
-      dueUsd = dueUsd.plus(
-        bdtToUsd(String(row.current_due), rateById.get(row.client_id) ?? '0'),
-      )
-    }
-
+    // Dollars are summed; taka is each client's dollars × its own rate.
+    const taka = bdtAtClientRates(dues.map((d) => ({ usd: d.current_due_usd, rate: d.usd_rate })))
     return {
       totalClients: clients.count ?? 0,
       activeAccounts: active.count ?? 0,
       availableAccounts: available.count ?? 0,
       pendingLimitRequests: pending.count ?? 0,
       pendingPaymentVerifications: pendingPay.count ?? 0,
-      totalOutstandingDueBdt: dueBdt,
-      totalOutstandingDueUsd: dueUsd.toFixed(2),
+      totalOutstandingDueUsd: sumUsd(dues.map((d) => d.current_due_usd)),
+      totalOutstandingDueBdt: taka.bdt,
+      clientsWithoutRate: taka.missingRate,
     }
   },
 )
@@ -115,11 +104,13 @@ export interface ClientDashboardStats {
   activeAccounts: number
   pendingLimitRequests: number
   totalApprovedUsd: string
-  /** The money figures — null for a Member without billing.view (000069). */
-  totalBilledBdt: string | null
-  totalPaidBdt: string | null
-  currentDueBdt: string | null
+  /** The money figures, in dollars — null for a Member without billing.view
+   * (000069). Taka is shown as dollars × usdRate. */
+  totalBilledUsd: string | null
+  totalPaidUsd: string | null
   currentDueUsd: string | null
+  /** Taka per dollar, or null (no usable rate, or no billing.view). */
+  usdRate: string | null
 }
 
 export const clientDashboardStatsFn = createServerFn({ method: 'GET' }).handler(
@@ -128,7 +119,7 @@ export const clientDashboardStatsFn = createServerFn({ method: 'GET' }).handler(
     const seesBilling = clientCan(membership, CLIENT_PERMISSIONS.BILLING_VIEW)
     const admin = getSupabaseAdminClient()
 
-    const [accounts, pending, financials] = await Promise.all([
+    const [accounts, pending, fin] = await Promise.all([
       admin
         .from('ad_account_assignments')
         .select('*', { count: 'exact', head: true })
@@ -139,31 +130,17 @@ export const clientDashboardStatsFn = createServerFn({ method: 'GET' }).handler(
         .select('*', { count: 'exact', head: true })
         .eq('client_id', membership.clientId)
         .eq('status', 'PENDING'),
-      admin.rpc('client_financials', { p_client_id: membership.clientId }),
+      clientDollarFinancials(admin, membership.clientId),
     ])
-
-    const fin = (
-      financials.data as
-        | Array<{
-            total_debit: string
-            total_credit: string
-            current_due: string
-            total_approved_usd: string
-          }>
-        | null
-    )?.[0]
-
-    const currentDueBdt = fin?.current_due ?? '0'
-    const rate = await clientUsdRate(membership.clientId)
 
     return {
       activeAccounts: accounts.count ?? 0,
       pendingLimitRequests: pending.count ?? 0,
-      totalApprovedUsd: fin?.total_approved_usd ?? '0',
-      totalBilledBdt: seesBilling ? (fin?.total_debit ?? '0') : null,
-      totalPaidBdt: seesBilling ? (fin?.total_credit ?? '0') : null,
-      currentDueBdt: seesBilling ? currentDueBdt : null,
-      currentDueUsd: seesBilling ? bdtToUsd(currentDueBdt, rate) : null,
+      totalApprovedUsd: fin.total_approved_usd,
+      totalBilledUsd: seesBilling ? fin.total_billed_usd : null,
+      totalPaidUsd: seesBilling ? fin.total_paid_usd : null,
+      currentDueUsd: seesBilling ? fin.current_due_usd : null,
+      usdRate: seesBilling ? fin.usd_rate : null,
     }
   },
 )
@@ -176,7 +153,9 @@ export interface TopDueClient {
   client_id: string
   client_code: string
   name: string
-  current_due: string
+  current_due_usd: string
+  /** Taka per dollar, or null when it can't convert. */
+  usd_rate: string | null
 }
 
 export interface ActivityItem {
@@ -210,6 +189,8 @@ export const adminDashboardSectionsFn = createServerFn({ method: 'GET' }).handle
       recentApprovals,
       recentPayments,
       activity,
+      live,
+      consumption,
     ] = await Promise.all([
       admin
         .from('limit_requests')
@@ -225,7 +206,7 @@ export const adminDashboardSectionsFn = createServerFn({ method: 'GET' }).handle
         .eq('organization_id', orgId)
         .order('created_at', { ascending: false })
         .limit(5),
-      admin.rpc('top_due_clients', { p_organization_id: orgId, p_limit: 5 }),
+      organizationDollarDues(admin, orgId),
       admin
         .from('limit_requests')
         .select(LR_SELECT)
@@ -246,7 +227,17 @@ export const adminDashboardSectionsFn = createServerFn({ method: 'GET' }).handle
         .eq('organization_id', orgId)
         .order('created_at', { ascending: false })
         .limit(10),
+      consumptionLive(admin, orgId),
+      consumptionClients(admin, orgId),
     ])
+    // Consumption billing (000077): once switched over, "highest due" is
+    // what each client's ad accounts spent and it hasn't paid.
+    const dues = live
+      ? topDue.map((d) => ({
+          ...d,
+          current_due_usd: consumptionClientOf(consumption, d.client_id).due_usd,
+        }))
+      : topDue
 
     // Resolve actor names for the activity feed.
     const activityRows = (activity.data ?? []) as Array<{
@@ -279,10 +270,18 @@ export const adminDashboardSectionsFn = createServerFn({ method: 'GET' }).handle
         []) as unknown as Array<LimitRequestWithRefs>,
       pendingPayments: (pendingPay.data ??
         []) as unknown as Array<PaymentWithClient>,
-      topDueClients: ((topDue.data ?? []) as Array<TopDueClient>).map((r) => ({
-        ...r,
-        current_due: String(r.current_due),
-      })),
+      // The five owing the most dollars.
+      topDueClients: dues
+        .filter((d) => dec(d.current_due_usd).gt(0))
+        .sort((a, b) => dec(b.current_due_usd).cmp(dec(a.current_due_usd)))
+        .slice(0, 5)
+        .map((d) => ({
+          client_id: d.client_id,
+          client_code: d.client_code,
+          name: d.name,
+          current_due_usd: d.current_due_usd,
+          usd_rate: d.usd_rate,
+        })),
       recentApprovals: (recentApprovals.data ??
         []) as unknown as Array<LimitRequestWithRefs>,
       recentPayments: (recentPayments.data ??
@@ -346,7 +345,7 @@ export const clientDashboardSectionsFn = createServerFn({
       admin
         .from('payment_requests')
         .select(
-          'id, request_number, client_id, requested_amount_bdt, status, message, due_date, created_at',
+          'id, request_number, client_id, requested_amount_bdt, requested_amount_usd, usd_rate, status, message, due_date, created_at',
         )
         .eq('client_id', cid)
         .in('status', OPEN_PR_STATUSES)
@@ -363,7 +362,7 @@ export const clientDashboardSectionsFn = createServerFn({
       admin
         .from('ledger_entries')
         .select(
-          'id, transaction_number, client_id, type, reference_type, reference_id, usd_amount, usd_rate, bdt_amount, debit_bdt, credit_bdt, description, created_at',
+          'id, transaction_number, client_id, type, reference_type, reference_id, usd_amount, usd_rate, bdt_amount, debit_bdt, credit_bdt, debit_usd, credit_usd, description, created_at',
         )
         .eq('client_id', cid)
         .order('created_at', { ascending: false })

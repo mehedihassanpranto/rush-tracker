@@ -12,7 +12,16 @@ import {
 } from '@/server/notifications/notification.service'
 import { notifyTelegram } from '@/server/telegram/telegram.service'
 import { signProofUrl, uploadProof } from '@/server/storage/storage.service'
-import { dec, formatBdt } from '@/lib/money/money'
+import { dec, formatBdt, formatUsd } from '@/lib/money/money'
+import { formatRate, usableRate, usdToBdt } from '@/lib/money/currency'
+import { clientDollarDue } from '@/server/clients/dollar-dues.service'
+import {
+  consumptionClientOf,
+  consumptionClients,
+  consumptionLive,
+} from '@/server/finance/consumption.service'
+import { UserError } from '@/lib/errors/user-error'
+import type { SupabaseClient } from '@supabase/supabase-js'
 import { PERMISSIONS } from '@/lib/permissions/permissions'
 import {
   paymentApproveSchema,
@@ -33,16 +42,8 @@ function friendlyRpcError(message: string): string {
   return message.replace(/^.*?:\s*/, '').trim() || message
 }
 
-async function currentDue(clientId: string): Promise<string> {
-  const admin = getSupabaseAdminClient()
-  const { data } = await admin.rpc('client_financials', {
-    p_client_id: clientId,
-  })
-  const row = (data as Array<{ current_due: string }> | null)?.[0]
-  return row?.current_due ?? '0'
-}
-
-async function pendingPaymentsTotal(clientId: string): Promise<string> {
+/** Taka of a client's payments awaiting approval — not dollars yet. */
+async function pendingPayments(clientId: string): Promise<{ bdt: string; count: number }> {
   const admin = getSupabaseAdminClient()
   const { data } = await admin
     .from('payments')
@@ -50,10 +51,21 @@ async function pendingPaymentsTotal(clientId: string): Promise<string> {
     .eq('client_id', clientId)
     .eq('status', 'PENDING')
   let total = dec(0)
-  for (const p of (data ?? []) as Array<{ amount_bdt: string }>) {
-    total = total.plus(p.amount_bdt)
+  for (const p of (data ?? []) as Array<{ amount_bdt: string | number }>) {
+    total = total.plus(dec(String(p.amount_bdt)))
   }
-  return total.toFixed(2)
+  return { bdt: total.toFixed(2), count: (data ?? []).length }
+}
+
+/** A payment can only name an ad account the client holds or once held. */
+async function assertClientAccount(admin: SupabaseClient, clientId: string, accountId: string) {
+  const { count, error } = await admin
+    .from('ad_account_assignments')
+    .select('id', { count: 'exact', head: true })
+    .eq('client_id', clientId)
+    .eq('ad_account_id', accountId)
+  if (error) throw new Error(error.message)
+  if (!count) throw new UserError('That ad account isn’t one of this client’s')
 }
 
 async function proofPathForPayment(paymentId: string): Promise<string | null> {
@@ -75,14 +87,41 @@ async function proofPathForPayment(paymentId: string): Promise<string | null> {
 
 export const getMyDueFn = createServerFn({ method: 'GET' }).handler(
   async (): Promise<DueSummary> => {
-    const { membership } = await requireClientPermission(CLIENT_PERMISSIONS.BILLING_VIEW)
-    const due = await currentDue(membership.clientId)
-    const pending = await pendingPaymentsTotal(membership.clientId)
-    const outstanding = dec(due).minus(pending)
+    const { user, membership } = await requireClientPermission(CLIENT_PERMISSIONS.BILLING_VIEW)
+    const admin = getSupabaseAdminClient()
+    const [live, pending, client] = await Promise.all([
+      consumptionLive(admin, user.organizationId),
+      pendingPayments(membership.clientId),
+      admin.from('clients').select('usd_rate').eq('id', membership.clientId).maybeSingle(),
+    ])
+    const rate = usableRate((client.data as { usd_rate: string | number } | null)?.usd_rate ?? null)
+    if (live) {
+      // Consumption billing: what's owed is spend not yet paid; paying more
+      // simply becomes an advance, so there's no cap.
+      const c = consumptionClientOf(
+        await consumptionClients(admin, user.organizationId, membership.clientId),
+        membership.clientId,
+      )
+      return {
+        current_due_usd: c.due_usd,
+        usd_rate: rate,
+        pending_bdt: pending.bdt,
+        pending_count: pending.count,
+        max_submit_bdt: null,
+        consumption_live: true,
+        advance_usd: c.advance_usd,
+      }
+    }
+    const dueUsd = await clientDollarDue(admin, membership.clientId)
+    // submit_payment's guard (000075): dollars owed × rate, less pending taka.
+    const owedBdt = dec(dueUsd).gt(0) ? usdToBdt(dueUsd, rate) : '0'
+    const max = owedBdt == null ? null : dec(owedBdt).toDecimalPlaces(2).minus(pending.bdt)
     return {
-      current_due: dec(due).toFixed(2),
-      pending_total: pending,
-      outstanding: (outstanding.isNegative() ? dec(0) : outstanding).toFixed(2),
+      current_due_usd: dueUsd,
+      usd_rate: rate,
+      pending_bdt: pending.bdt,
+      pending_count: pending.count,
+      max_submit_bdt: max == null ? null : (max.isNegative() ? dec(0) : max).toFixed(2),
     }
   },
 )
@@ -94,7 +133,7 @@ export const listMyPaymentsFn = createServerFn({ method: 'GET' }).handler(
     const { data, error } = await admin
       .from('payments')
       .select(
-        'id, payment_number, client_id, payment_request_id, amount_bdt, usd_rate, amount_usd, payment_method, transaction_reference, status, submitted_at, reviewed_at, admin_note, rejection_reason, created_at',
+        'id, payment_number, client_id, payment_request_id, amount_bdt, usd_rate, amount_usd, payment_method, transaction_reference, status, submitted_at, reviewed_at, admin_note, rejection_reason, created_at, ad_account_id',
       )
       .eq('client_id', membership.clientId)
       .order('created_at', { ascending: false })
@@ -119,6 +158,16 @@ export const submitPaymentFn = createServerFn({ method: 'POST' })
     const { user, membership } = await requireClientPermission(CLIENT_PERMISSIONS.PAYMENTS_CREATE)
     const admin = getSupabaseAdminClient()
 
+    // Paying one ad account is a consumption-billing choice (000077).
+    let accountId: string | null = null
+    if (data.ad_account_id) {
+      if (!(await consumptionLive(admin, user.organizationId))) {
+        throw new UserError('Payments can’t be tied to an ad account yet')
+      }
+      await assertClientAccount(admin, membership.clientId, data.ad_account_id)
+      accountId = data.ad_account_id
+    }
+
     const { data: paymentId, error: rpcError } = await admin.rpc(
       'submit_payment',
       {
@@ -132,6 +181,15 @@ export const submitPaymentFn = createServerFn({ method: 'POST' })
       },
     )
     if (rpcError) throw new Error(friendlyRpcError(rpcError.message))
+
+    if (accountId) {
+      const { error: accErr } = await admin
+        .from('payments')
+        .update({ ad_account_id: accountId })
+        .eq('id', paymentId as string)
+        .eq('status', 'PENDING')
+      if (accErr) throw new Error(accErr.message)
+    }
 
     const { data: payment, error } = await admin
       .from('payments')
@@ -257,7 +315,7 @@ export const listPaymentsFn = createServerFn({ method: 'GET' })
     let query = admin
       .from('payments')
       .select(
-        'id, payment_number, client_id, payment_request_id, amount_bdt, usd_rate, amount_usd, payment_method, transaction_reference, status, submitted_at, reviewed_at, admin_note, rejection_reason, created_at, client:clients(id, client_code, name, segment)',
+        'id, payment_number, client_id, payment_request_id, amount_bdt, usd_rate, amount_usd, payment_method, transaction_reference, status, submitted_at, reviewed_at, admin_note, rejection_reason, created_at, client:clients(id, client_code, name, segment, usd_rate)',
       )
       .eq('organization_id', actor.organizationId)
       .order('created_at', { ascending: false })
@@ -279,7 +337,7 @@ export const getPaymentDetailFn = createServerFn({ method: 'GET' })
     const { data: pay, error } = await admin
       .from('payments')
       .select(
-        'id, payment_number, client_id, payment_request_id, amount_bdt, usd_rate, amount_usd, payment_method, transaction_reference, status, submitted_at, reviewed_at, admin_note, rejection_reason, created_at, client:clients(id, client_code, name, segment)',
+        'id, payment_number, client_id, payment_request_id, amount_bdt, usd_rate, amount_usd, payment_method, transaction_reference, status, submitted_at, reviewed_at, admin_note, rejection_reason, created_at, ad_account_id, client:clients(id, client_code, name, segment, usd_rate)',
       )
       .eq('id', data.id)
       .eq('organization_id', actor.organizationId)
@@ -321,6 +379,31 @@ export const approvePaymentFn = createServerFn({ method: 'POST' })
         .eq('organization_id', actor.organizationId)
     }
 
+    // Consumption billing (000077): the approver can set or correct which ad
+    // account the payment pays before it's credited.
+    if (data.ad_account_id !== undefined) {
+      if (!(await consumptionLive(admin, actor.organizationId))) {
+        throw new UserError('Payments can’t be tied to an ad account yet')
+      }
+      const { data: pending, error: pErr } = await admin
+        .from('payments')
+        .select('client_id')
+        .eq('id', data.id)
+        .eq('organization_id', actor.organizationId)
+        .eq('status', 'PENDING')
+        .maybeSingle()
+      if (pErr) throw new Error(pErr.message)
+      if (!pending) throw new UserError('This payment is no longer pending')
+      const clientId = (pending as { client_id: string }).client_id
+      if (data.ad_account_id) await assertClientAccount(admin, clientId, data.ad_account_id)
+      const { error: uErr } = await admin
+        .from('payments')
+        .update({ ad_account_id: data.ad_account_id })
+        .eq('id', data.id)
+        .eq('status', 'PENDING')
+      if (uErr) throw new Error(uErr.message)
+    }
+
     // p_amount_bdt is only included when actually overriding the amount —
     // it's an optional parameter on approve_payment with a DEFAULT null, so
     // omitting it entirely (rather than sending null) keeps a plain approval
@@ -333,31 +416,36 @@ export const approvePaymentFn = createServerFn({ method: 'POST' })
       p_actor: actor.id,
       p_organization_id: actor.organizationId,
       ...(data.amount_bdt != null ? { p_amount_bdt: data.amount_bdt } : {}),
+      // The rate it converts at, once (000072); omitted = the client's rate.
+      ...(data.usd_rate != null ? { p_usd_rate: data.usd_rate } : {}),
     })
     if (error) throw new Error(friendlyRpcError(error.message))
 
     const { data: pay } = await admin
       .from('payments')
-      .select('client_id, payment_number, amount_bdt')
+      .select('client_id, payment_number, amount_bdt, usd_rate, amount_usd')
       .eq('id', data.id)
       .maybeSingle()
     if (pay) {
       const p = pay as {
         client_id: string
         payment_number: string
-        amount_bdt: string
+        amount_bdt: string | number
+        usd_rate: string | number
+        amount_usd: string | number
       }
+      const credited = `${formatUsd(String(p.amount_usd))} (${formatBdt(String(p.amount_bdt))} at ${formatRate(String(p.usd_rate))})`
       await notifyClientMembers(p.client_id, {
         type: 'PAYMENT_APPROVED',
         title: 'Payment approved',
-        message: `${p.payment_number}: ${formatBdt(p.amount_bdt)} credited`,
+        message: `${p.payment_number}: ${credited} credited`,
         entityType: 'PAYMENT',
         entityId: data.id,
       })
       await notifyTelegram({
         eventType: 'payment.approved',
         recipient: { type: 'client', clientId: p.client_id },
-        text: `✅ Payment ${p.payment_number} received — ${formatBdt(p.amount_bdt)} has been credited to your account.`,
+        text: `✅ Payment ${p.payment_number} received — ${credited} has been credited to your account.`,
         payload: { payment_id: data.id, payment_number: p.payment_number },
       })
     }

@@ -90,7 +90,7 @@ describe.skipIf(!creds)('RLS cross-agency isolation', () => {
       must(admin.from(table).insert({ organization_id: org, ...row }).select('*'), `seed ${table}`)
     await ins('client_memberships', { user_id: cu.id, client_id: clientId })
     await ins('ad_accounts', { name: `ZZ RLS Account ${label} ${RUN}`, platform: 'META', is_platform: false, usd_rate: 0 })
-    await ins('ledger_entries', { client_id: clientId, type: 'ADJUSTMENT_DEBIT', debit_bdt: 10 })
+    await ins('ledger_entries', { client_id: clientId, type: 'ADJUSTMENT_DEBIT', debit_bdt: 10, debit_usd: 0.1, credit_usd: 0 })
     await ins('payments', { client_id: clientId, amount_bdt: 10 })
     await ins('payment_requests', { client_id: clientId, requested_amount_bdt: 10 })
     await ins('adjustments', { client_id: clientId, type: 'ADD_DUE', amount_bdt: 10, reason: 'rls test' })

@@ -63,22 +63,42 @@ recomputed. In TypeScript the only helper allowed to divide by a rate is
 | `financial-summary.tsx`, client/agency dashboards, client list/detail, ad-account pages | "Current due (BDT)" + "(USD, approx.)" | 3, 5 | **Owes (USD)** + **Owes (BDT)** + "Rate: 1 USD = ৳X" |
 | `src/server/adjustments/adjustment.fns.ts` → `create_adjustment` | admin types taka; dollars = taka ÷ rate | 2, 3 | Admin types dollars (`p_amount_usd`) |
 | `request-payment-dialog.tsx`, `payment_requests` | request in taka | 2 | Request in dollars (`requested_amount_usd`, 000075) |
+| SQL `submit_payment` overpayment guard *(found after the first audit)* | capped a payment at the taka due − pending taka | 2 | Cap = round(dollar due × client rate, 2) − pending taka (000075) |
+| `pay-dialog.tsx`, client Due page | "Outstanding" = taka due | 2 | Owes (USD) / Owes (BDT); "You can still pay" = the same cap as `submit_payment` |
+| `src/routes/agency/payments/$paymentId.tsx` approval | amount editable for prepaid only | — | Amount and rate editable for every segment; rate pre-filled from the client's own rate (owner, 2026-12-24) |
 
 Not violations: limit-request costs (USD × rate), the release preview
-(USD × rate), per-day "approved / collected" (recorded taka facts), and each
-ledger row's own taka (what was billed or received at the time).
+(USD × rate), per-day "approved / collected" (recorded taka facts — the agency's
+`agency_daily_totals` and the client's period figures in
+`src/server/dashboard/client-period.service.ts`), and each ledger row's own taka
+(what was billed or received at the time), which the ledger tables show as
+"Taka recorded".
+
+Kept for backward compatibility, to drop later: `create_adjustment`'s taka-only
+path (`p_amount` without `p_amount_usd`, dollars = taka ÷ rate). No code calls
+it after this switch; it stays so the old build keeps working during a deploy.
 
 ## Deferred to the Net Credit task (out of scope here)
 
 Net Credit / Net Receivable / Amount Payable logic is unchanged by this switch:
 
-- `src/server/finance/net-due.service.ts` — gross due in dollars is
-  `legacyBdtToUsdForNetCredit(taka due, client rate)`; per-account taka sums;
-  `organizationClientDues()` reads the taka dues.
-- `src/server/finance/net-due.fns.ts` — feeds it the taka due.
-- `src/lib/money/net-due.ts` `netDueFigures()` — `netBdt` adds taka from rows at
-  mixed rates.
-- `src/components/shared/net-due-cards.tsx` — "USD (approx.)" and "≈ ৳" hints.
+- `src/server/finance/net-due.service.ts:17,117` — gross due in dollars is
+  `legacyBdtToUsdForNetCredit(taka due, client rate)`; `:131-137`
+  `organizationClientDues()` reads the taka dues (`all_client_dues`).
+- `src/server/finance/net-due.fns.ts:25-32` — feeds it the taka due
+  (`client_financials.current_due`).
+- `src/lib/money/net-due.ts:89` `netDueFigures()` — `netBdt` adds taka from rows
+  at mixed rates.
+- `src/components/shared/net-due-cards.tsx:71,104-128` — "USD (approx.)" and
+  "≈ ৳" hints.
+- The Net columns that sit next to Owes (USD/BDT): client list
+  (`src/routes/agency/clients/index.tsx`), Client Due report
+  (`src/routes/agency/reports/index.tsx:371-480`), platform support view
+  (`src/routes/platform/organizations/$organizationId.data.tsx:124-130`).
+
+Until then the Net Credit cards' "Outstanding" can differ from Owes (USD) on
+the same page by a few dollars for a client whose history was billed at more
+than one rate: one is taka ÷ today's rate, the other the ledger's dollars.
 
 ## Out of scope
 

@@ -124,7 +124,7 @@ test.describe.serial('client team permissions', () => {
         await expect(nav.getByRole('link', { name: hidden })).toHaveCount(0)
       }
       await expect(page.getByText('Total approved limit', { exact: true })).toBeVisible()
-      for (const money of ['Current due', 'Total paid', 'Total billed', 'Amount Payable', 'Recent Payments', 'Recent Transactions', 'You paid']) {
+      for (const money of ['Owes (USD)', 'Owes (BDT)', 'Total paid (USD)', 'Total billed (USD)', 'Amount Payable', 'Recent Payments', 'Recent Transactions', 'You paid']) {
         await expect(page.getByText(money, { exact: true })).toHaveCount(0)
       }
       await shoot(page, 'client-member-dashboard')

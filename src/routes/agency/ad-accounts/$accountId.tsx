@@ -31,7 +31,11 @@ import {
   retryMetaSpendCapSyncFn,
   syncAdAccountNameFn,
 } from '@/server/meta/meta.fns'
-import { dec, formatBdt, formatCurrencyAmount, formatUsd } from '@/lib/money/money'
+import { dec, formatCurrencyAmount, formatUsd } from '@/lib/money/money'
+import { rateNote } from '@/lib/money/currency'
+import { OwesBdt } from '@/components/shared/owes'
+import { accountConsumptionFn } from '@/server/finance/consumption.fns'
+import { AdCreditSummary, ConsumptionFinancialSummary } from '@/components/shared/consumption'
 import { LOW_BALANCE_THRESHOLD } from '@/lib/meta/thresholds'
 import { canMutateSpendCap } from '@/lib/meta/credential-scope'
 import { hasPermission } from '@/lib/auth/types'
@@ -117,6 +121,7 @@ function AccountDetailPage() {
   const fetchMetaAccount = useServerFn(fetchMetaAdAccountFn)
   const retrySpendCapSync = useServerFn(retryMetaSpendCapSyncFn)
   const syncAdAccountName = useServerFn(syncAdAccountNameFn)
+  const getConsumption = useServerFn(accountConsumptionFn)
 
   const [renameOpen, setRenameOpen] = useState(false)
   const [editOpen, setEditOpen] = useState(false)
@@ -159,6 +164,14 @@ function AccountDetailPage() {
     queryKey: ['credit-transfers', accountId],
     queryFn: () => listCreditMoves({ data: { ad_account_id: accountId } }),
   })
+  // Consumption billing (000077): this account's credit and billing for the
+  // client holding it. `live` is false until the agency switches over.
+  const { data: consumption, isLoading: consumptionLoading } = useQuery({
+    queryKey: ['consumption', 'account', accountId],
+    queryFn: () => getConsumption({ data: { account_id: accountId } }),
+  })
+  const live = consumption?.live === true
+  const holderBucket = consumption?.buckets.find((b) => b.active)
   const totalUsage = (limitRequests ?? [])
     .filter((r) => r.status === 'APPROVED')
     .reduce((sum, r) => sum.plus(dec(r.approved_amount_usd ?? 0)), dec(0))
@@ -397,6 +410,17 @@ function AccountDetailPage() {
         </div>
       )}
 
+      {live && holderBucket && (
+        <div className="mb-6 space-y-4">
+          <AdCreditSummary
+            figures={holderBucket}
+            loading={consumptionLoading}
+            reviewCount={holderBucket.needs_review ? 1 : 0}
+          />
+          <ConsumptionFinancialSummary figures={holderBucket} loading={consumptionLoading} />
+        </div>
+      )}
+
       <Tabs defaultValue="overview">
         {/* Four tabs overflow a phone screen: scroll the bar, not the page. */}
         <TabsList className="max-w-full justify-start overflow-x-auto">
@@ -449,15 +473,32 @@ function AccountDetailPage() {
                     )
                   }
                 />
-                {currentClient && (
-                  <InfoRow
-                    label="Current balance"
-                    value={
-                      <span className="num font-medium">
-                        {formatBdt(currentClient.current_due)} due
-                      </span>
-                    }
-                  />
+                {currentClient && !live && (
+                  <>
+                    <InfoRow
+                      label="Owes (USD)"
+                      value={
+                        <span className="num font-medium">
+                          {formatUsd(currentClient.current_due_usd)}
+                        </span>
+                      }
+                    />
+                    <InfoRow
+                      label="Owes (BDT)"
+                      value={
+                        <span>
+                          <OwesBdt
+                            usd={currentClient.current_due_usd}
+                            rate={currentClient.usd_rate}
+                            className="font-medium"
+                          />
+                          <span className="block text-xs text-muted-foreground">
+                            {rateNote(currentClient.usd_rate)}
+                          </span>
+                        </span>
+                      }
+                    />
+                  </>
                 )}
                 <InfoRow
                   label="Current limit"
