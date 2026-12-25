@@ -48,16 +48,16 @@ export interface TeamMemberRow {
  * it and what they can do. */
 export const listMyTeamFn = createServerFn({ method: 'GET' }).handler(
   async (): Promise<Array<TeamMemberRow>> => {
-    const { user, membership } = await requireClientMembership()
+    const { membership } = await requireClientMembership()
     const admin = getSupabaseAdminClient()
 
     const [team, { data: profiles, error }] = await Promise.all([
-      loadTeam(admin, membership.clientId, user.organizationId),
+      loadTeam(admin, membership.clientId, membership.organizationId),
       admin
         .from('client_memberships')
         .select('user_id, profile:user_profiles(full_name)')
         .eq('client_id', membership.clientId)
-        .eq('organization_id', user.organizationId),
+        .eq('organization_id', membership.organizationId),
     ])
     if (error) throw new Error(error.message)
     const names = new Map(
@@ -109,14 +109,14 @@ export const addTeamMemberFn = createServerFn({ method: 'POST' })
       full_name: data.full_name,
       password: data.password,
       client_id: membership.clientId,
-      organization_id: actor.organizationId,
+      organization_id: membership.organizationId,
       is_owner: access.isOwner,
       permissions: access.permissions,
     })
 
     await writeAudit({
       actorUserId: actor.id,
-      organizationId: actor.organizationId,
+      organizationId: membership.organizationId,
       action: 'TEAM_MEMBER_ADDED',
       entityType: 'CLIENT',
       entityId: membership.clientId,
@@ -138,7 +138,7 @@ export const setTeamMemberAccessFn = createServerFn({ method: 'POST' })
   .handler(async ({ data }): Promise<{ ok: true }> => {
     const { user: actor, membership } = await requireClientPermission(CLIENT_PERMISSIONS.TEAM_MANAGE)
     const admin = getSupabaseAdminClient()
-    const team = await loadTeam(admin, membership.clientId, actor.organizationId)
+    const team = await loadTeam(admin, membership.clientId, membership.organizationId)
     const target = team.find((m) => m.user_id === data.user_id)
     if (!target) throw new Error('That teammate is not a member of your client')
 
@@ -154,13 +154,13 @@ export const setTeamMemberAccessFn = createServerFn({ method: 'POST' })
     )
     if (refusal) throw new UserError(refusal)
 
-    await saveAccess(admin, membership.clientId, actor.organizationId, data.user_id, {
+    await saveAccess(admin, membership.clientId, membership.organizationId, data.user_id, {
       is_owner: next.isOwner,
       permissions: next.permissions,
     })
     await writeAudit({
       actorUserId: actor.id,
-      organizationId: actor.organizationId,
+      organizationId: membership.organizationId,
       action: 'TEAM_MEMBER_ACCESS_CHANGED',
       entityType: 'CLIENT',
       entityId: membership.clientId,
@@ -178,7 +178,7 @@ export const setTeamMemberStatusFn = createServerFn({ method: 'POST' })
   .handler(async ({ data }): Promise<{ ok: true }> => {
     const { user: actor, membership } = await requireClientPermission(CLIENT_PERMISSIONS.TEAM_MANAGE)
     const admin = getSupabaseAdminClient()
-    const team = await loadTeam(admin, membership.clientId, actor.organizationId)
+    const team = await loadTeam(admin, membership.clientId, membership.organizationId)
     const target = team.find((m) => m.user_id === data.user_id)
     if (!target) throw new Error('That teammate is not a member of your client')
     const refusal = teamStatusRefusal(
@@ -203,7 +203,7 @@ export const setTeamMemberStatusFn = createServerFn({ method: 'POST' })
 
     await writeAudit({
       actorUserId: actor.id,
-      organizationId: actor.organizationId,
+      organizationId: membership.organizationId,
       action: 'TEAM_MEMBER_STATUS_CHANGED',
       entityType: 'CLIENT',
       entityId: membership.clientId,

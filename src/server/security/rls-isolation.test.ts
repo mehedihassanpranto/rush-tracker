@@ -41,6 +41,10 @@ const TABLES = [
   'exchange_rates',
   'usd_margin_entries',
   'user_profiles',
+  // added with the 2026-12-25 tenant audit
+  'limit_requests',
+  'ad_account_assignments',
+  'platform_account_requests',
 ] as const
 
 type Side = { org: string; adminId: string; adminEmail: string; clientUserId: string; clientUserEmail: string; clientId: string }
@@ -89,7 +93,20 @@ describe.skipIf(!creds)('RLS cross-agency isolation', () => {
     const ins = (table: string, row: Record<string, unknown>) =>
       must(admin.from(table).insert({ organization_id: org, ...row }).select('*'), `seed ${table}`)
     await ins('client_memberships', { user_id: cu.id, client_id: clientId })
-    await ins('ad_accounts', { name: `ZZ RLS Account ${label} ${RUN}`, platform: 'META', is_platform: false, usd_rate: 0 })
+    const [acct] = await ins('ad_accounts', { name: `ZZ RLS Account ${label} ${RUN}`, platform: 'META', is_platform: false, usd_rate: 0 })
+    const [asg] = await ins('ad_account_assignments', { ad_account_id: acct.id, client_id: clientId, opening_limit_usd: 0 })
+    await ins('limit_requests', {
+      client_id: clientId,
+      ad_account_id: acct.id,
+      assignment_id: asg.id,
+      opening_balance_usd: 0,
+      requested_amount_usd: 10,
+      default_usd_rate: 100,
+      expected_new_limit_usd: 10,
+      segment: 'postpaid',
+      total_cost_bdt: 1000,
+    })
+    await ins('platform_account_requests', { notes: `rls ${label}` })
     await ins('ledger_entries', { client_id: clientId, type: 'ADJUSTMENT_DEBIT', debit_bdt: 10, debit_usd: 0.1, credit_usd: 0 })
     await ins('payments', { client_id: clientId, amount_bdt: 10 })
     await ins('payment_requests', { client_id: clientId, requested_amount_bdt: 10 })
@@ -122,7 +139,7 @@ describe.skipIf(!creds)('RLS cross-agency isolation', () => {
 
   afterAll(async () => {
     if (!admin) return
-    for (const t of ['notifications', 'audit_logs', 'adjustments', 'ledger_entries', 'payments', 'payment_requests', 'attachments', 'client_employees', 'usd_margin_entries', 'exchange_rates', 'ad_accounts', 'client_memberships', 'employees', 'clients']) {
+    for (const t of ['notifications', 'audit_logs', 'adjustments', 'ledger_entries', 'payments', 'payment_requests', 'attachments', 'client_employees', 'usd_margin_entries', 'exchange_rates', 'limit_requests', 'platform_account_requests', 'ad_account_assignments', 'ad_accounts', 'client_memberships', 'employees', 'clients']) {
       await admin.from(t).delete().in('organization_id', orgIds)
     }
     await admin.from('user_profiles').delete().in('user_id', userIds)
@@ -159,6 +176,19 @@ describe.skipIf(!creds)('RLS cross-agency isolation', () => {
       for (const r of (data ?? []) as Array<{ client_id: string; organization_id: string }>) {
         expect(r.client_id, `${table} row for another client`).toBe(sides.A.clientId)
         expect(r.organization_id).toBe(sides.A.org)
+      }
+    }
+  })
+
+  it('no signed-in user can write any agency table, even their own rows', async () => {
+    for (const c of [asAdmin.A!, clientUserOfA]) {
+      for (const table of ['clients', 'limit_requests', 'payments', 'ledger_entries', 'notifications', 'audit_logs', 'user_profiles', 'client_memberships']) {
+        const ins = await c.from(table).insert({ organization_id: sides.B.org })
+        expect(ins.error, `${table}: insert allowed`).not.toBeNull()
+        const upd = await c.from(table).update({ organization_id: sides.A.org }).eq('organization_id', sides.B.org).select('organization_id')
+        // denied outright, or matched nothing — never a changed row
+        const reached = !upd.error && (upd.data ?? []).length > 0
+        expect(reached, `${table}: update reached a row`).toBe(false)
       }
     }
   })

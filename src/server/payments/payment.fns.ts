@@ -87,10 +87,10 @@ async function proofPathForPayment(paymentId: string): Promise<string | null> {
 
 export const getMyDueFn = createServerFn({ method: 'GET' }).handler(
   async (): Promise<DueSummary> => {
-    const { user, membership } = await requireClientPermission(CLIENT_PERMISSIONS.BILLING_VIEW)
+    const { membership } = await requireClientPermission(CLIENT_PERMISSIONS.BILLING_VIEW)
     const admin = getSupabaseAdminClient()
     const [live, pending, client] = await Promise.all([
-      consumptionLive(admin, user.organizationId),
+      consumptionLive(admin, membership.organizationId),
       pendingPayments(membership.clientId),
       admin.from('clients').select('usd_rate').eq('id', membership.clientId).maybeSingle(),
     ])
@@ -99,7 +99,7 @@ export const getMyDueFn = createServerFn({ method: 'GET' }).handler(
       // Consumption billing: what's owed is spend not yet paid; paying more
       // simply becomes an advance, so there's no cap.
       const c = consumptionClientOf(
-        await consumptionClients(admin, user.organizationId, membership.clientId),
+        await consumptionClients(admin, membership.organizationId, membership.clientId),
         membership.clientId,
       )
       return {
@@ -161,7 +161,7 @@ export const submitPaymentFn = createServerFn({ method: 'POST' })
     // Paying one ad account is a consumption-billing choice (000077).
     let accountId: string | null = null
     if (data.ad_account_id) {
-      if (!(await consumptionLive(admin, user.organizationId))) {
+      if (!(await consumptionLive(admin, membership.organizationId))) {
         throw new UserError('Payments can’t be tied to an ad account yet')
       }
       await assertClientAccount(admin, membership.clientId, data.ad_account_id)
@@ -177,7 +177,7 @@ export const submitPaymentFn = createServerFn({ method: 'POST' })
         p_transaction_reference: data.transaction_reference ?? null,
         p_payment_request_id: data.payment_request_id ?? null,
         p_actor: user.id,
-        p_organization_id: user.organizationId,
+        p_organization_id: membership.organizationId,
       },
     )
     if (rpcError) throw new Error(friendlyRpcError(rpcError.message))
@@ -215,7 +215,7 @@ export const submitPaymentFn = createServerFn({ method: 'POST' })
         mime_type: data.mime_type,
         file_size: stored.file_size,
         uploaded_by: user.id,
-        organization_id: user.organizationId,
+        organization_id: membership.organizationId,
       })
       if (attErr) throw new Error(attErr.message)
     } catch (err) {
@@ -234,7 +234,7 @@ export const submitPaymentFn = createServerFn({ method: 'POST' })
 
     await writeAudit({
       actorUserId: user.id,
-      organizationId: user.organizationId,
+      organizationId: membership.organizationId,
       action: 'PAYMENT_SUBMITTED',
       entityType: 'PAYMENT',
       entityId: payment.id,
@@ -249,11 +249,11 @@ export const submitPaymentFn = createServerFn({ method: 'POST' })
       )} awaiting verification`,
       entityType: 'PAYMENT',
       entityId: payment.id,
-      organizationId: user.organizationId,
+      organizationId: membership.organizationId,
     })
     await notifyTelegram({
       eventType: 'payment.submitted',
-      recipient: { type: 'agency', organizationId: user.organizationId },
+      recipient: { type: 'agency', organizationId: membership.organizationId },
       text: `💰 ${membership.clientName} submitted payment ${payment.payment_number}: ${formatBdt(data.amount_bdt)} via ${data.payment_method}, awaiting verification.`,
       payload: { payment_id: payment.id, payment_number: payment.payment_number },
     })
@@ -278,7 +278,7 @@ export const cancelMyPaymentFn = createServerFn({ method: 'POST' })
     }
     await writeAudit({
       actorUserId: user.id,
-      organizationId: user.organizationId,
+      organizationId: membership.organizationId,
       action: 'PAYMENT_CANCELLED',
       entityType: 'PAYMENT',
       entityId: data.id,

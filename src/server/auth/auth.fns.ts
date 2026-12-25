@@ -9,6 +9,7 @@ import { z } from 'zod'
 import { getSupabaseServerClient } from '@/lib/supabase/server'
 import { getSupabaseAdminClient } from '@/lib/supabase/admin.server'
 import { clientIpFrom } from '@/lib/auth/rate-limit'
+import { ownAgencyMemberships } from '@/lib/auth/memberships'
 import { loadAgencyRole } from '@/server/users/agency-role.service'
 import {
   checkRateLimit,
@@ -133,7 +134,7 @@ async function loadSessionUser(
     const { data } = await supabase
       .from('client_memberships')
       .select(
-        'id, status, is_owner, permissions, client:clients(id, client_code, name, status)',
+        'id, status, is_owner, permissions, client:clients(id, client_code, name, status, organization_id)',
       )
       .eq('user_id', user.id)
     const rows = (data ?? []) as unknown as Array<{
@@ -146,14 +147,16 @@ async function loadSessionUser(
         client_code: string
         name: string
         status: SessionMembership['clientStatus']
+        organization_id: string
       } | null
     }>
-    memberships = rows.flatMap((row) =>
+    const loaded: Array<SessionMembership> = rows.flatMap((row) =>
       row.client
         ? [
             {
               membershipId: row.id,
               clientId: row.client.id,
+              organizationId: row.client.organization_id,
               clientCode: row.client.client_code,
               clientName: row.client.name,
               clientStatus: row.client.status,
@@ -164,6 +167,17 @@ async function loadSessionUser(
           ]
         : [],
     )
+    // A client login acts only for clients of its own agency (000078). One in
+    // another agency's client would file rows there — don't load it.
+    const { kept, dropped } = ownAgencyMemberships(loaded, profile.organization_id)
+    if (dropped.length > 0) {
+      console.error(
+        '[auth] dropped client memberships outside the login’s agency',
+        user.id,
+        dropped.map((m) => m.clientId),
+      )
+    }
+    memberships = kept
   }
 
   const active = activeMemberships({ memberships })

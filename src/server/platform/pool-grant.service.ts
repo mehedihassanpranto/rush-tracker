@@ -73,7 +73,8 @@ export async function grantPoolAccountToOrganization(
   const accountName = (account as { name: string }).name
   await writeAudit({
     actorUserId: actor.id,
-    organizationId: actor.organizationId,
+    // The receiving agency's log — not the platform admin's profile org.
+    organizationId,
     action: 'PLATFORM_ACCOUNT_GRANTED',
     entityType: 'AD_ACCOUNT',
     entityId: adAccountId,

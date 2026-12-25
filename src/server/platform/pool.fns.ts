@@ -32,7 +32,6 @@ import { refreshMetaSnapshots } from '@/server/meta/meta-snapshot.server'
 import type { SnapshotRow } from '@/server/meta/meta-snapshot.server'
 import { dec } from '@/lib/money/money'
 import { PLATFORM_CREDENTIALS } from '@/lib/meta/credential-scope'
-import { DEPLOYMENT_ORGANIZATION_ID } from '@/lib/organizations/deployment-org'
 import type { AdAccount, AssignmentWithRefs, LimitRequestWithRefs } from '@/types/domain'
 
 /**
@@ -147,7 +146,7 @@ export const refreshPoolAccountsMetaFn = createServerFn({ method: 'POST' }).hand
     const result = await refreshMetaSnapshots(rows, {
       actorUserId: actor.id,
       auditOrganizationId: async (row) =>
-        (await operatingOrganizationId(admin, row)) ?? DEPLOYMENT_ORGANIZATION_ID,
+        (await operatingOrganizationId(admin, row)) ?? null,
     })
     return { refreshed: result.refreshed, failed: result.failed, renamed: result.renamed }
   },
@@ -249,7 +248,8 @@ export const revokePoolAccountFn = createServerFn({ method: 'POST' })
     }
     await writeAudit({
       actorUserId: actor.id,
-      organizationId: actor.organizationId,
+      // The agency that lost the account — not the platform admin's profile org.
+      organizationId: row.organization_id,
       action: 'PLATFORM_ACCOUNT_REVOKED',
       entityType: 'AD_ACCOUNT',
       entityId: data.ad_account_id,
@@ -385,11 +385,9 @@ export const importPoolAccountsFn = createServerFn({ method: 'POST' })
     for (const account of accounts ?? []) {
       await writeAudit({
         actorUserId: actor.id,
-        // audit_logs.organization_id is NOT NULL and a pool account belongs to
-        // no agency until it is granted, so these land in the platform's own
-        // organization — the same fallback used elsewhere for ungranted pool
-        // accounts.
-        organizationId: actor.organizationId || DEPLOYMENT_ORGANIZATION_ID,
+        // A pool account belongs to no agency until it is granted: a
+        // platform-level row (000078), never org zero's log.
+        organizationId: null,
         action: 'AD_ACCOUNT_CREATED',
         entityType: 'AD_ACCOUNT',
         entityId: account.id,
@@ -509,7 +507,7 @@ export const updatePoolAccountSpendCapFn = createServerFn({ method: 'POST' })
     })
     await writeAudit({
       actorUserId: actor.id,
-      organizationId: operatingOrg ?? actor.organizationId,
+      organizationId: operatingOrg ?? null,
       action: 'AD_ACCOUNT_UPDATED',
       entityType: 'AD_ACCOUNT',
       entityId: data.id,
@@ -554,7 +552,7 @@ export const applyPoolAccountSpendCapFn = createServerFn({ method: 'POST' })
     })
     await writeAudit({
       actorUserId: actor.id,
-      organizationId: operatingOrg ?? actor.organizationId,
+      organizationId: operatingOrg ?? null,
       action: 'AD_ACCOUNT_UPDATED',
       entityType: 'AD_ACCOUNT',
       entityId: data.id,
@@ -634,7 +632,7 @@ export const renamePoolAccountFn = createServerFn({ method: 'POST' })
     })
     await writeAudit({
       actorUserId: actor.id,
-      organizationId: operatingOrg ?? actor.organizationId,
+      organizationId: operatingOrg ?? null,
       action: 'AD_ACCOUNT_RENAMED',
       entityType: 'AD_ACCOUNT',
       entityId: data.id,
@@ -672,7 +670,7 @@ export const syncPoolAccountNameFn = createServerFn({ method: 'POST' })
       meta.name,
       actor.id,
       'META_MANUAL_SYNC',
-      operatingOrg ?? actor.organizationId,
+      operatingOrg ?? null,
     )
     return { renamed: result.renamed, name: result.newName ?? account.name }
   })
@@ -706,7 +704,7 @@ export const updatePoolAccountDetailsFn = createServerFn({ method: 'POST' })
     })
     await writeAudit({
       actorUserId: actor.id,
-      organizationId: operatingOrg ?? actor.organizationId,
+      organizationId: operatingOrg ?? null,
       action: 'AD_ACCOUNT_UPDATED',
       entityType: 'AD_ACCOUNT',
       entityId: data.id,
@@ -739,7 +737,7 @@ export const setPoolAccountStatusFn = createServerFn({ method: 'POST' })
     })
     await writeAudit({
       actorUserId: actor.id,
-      organizationId: operatingOrg ?? actor.organizationId,
+      organizationId: operatingOrg ?? null,
       action: 'AD_ACCOUNT_STATUS_CHANGED',
       entityType: 'AD_ACCOUNT',
       entityId: data.id,

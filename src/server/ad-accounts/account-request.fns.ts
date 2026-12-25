@@ -71,6 +71,7 @@ export const createAccountRequestFn = createServerFn({ method: 'POST' })
     await notifyPlatformAdmins({
       type: 'AD_ACCOUNT_REQUESTED',
       title: 'New ad account request',
+      organizationId: actor.organizationId,
       message: `${actor.organizationName || 'An agency'} requested a new ad account (${row.request_number}).`,
       entityType: 'PLATFORM_ACCOUNT_REQUEST',
       entityId: row.id,

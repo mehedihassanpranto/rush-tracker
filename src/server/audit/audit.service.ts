@@ -11,11 +11,13 @@ export interface AuditEntry {
   oldValues?: Record<string, unknown> | null
   newValues?: Record<string, unknown> | null
   metadata?: Record<string, unknown> | null
-  /** The organization this audit entry belongs to — required, since
-   * audit_logs.organization_id is NOT NULL. Always the acting user's own
-   * organization (or, for a system/cron entry with no actor, the
-   * organization of whatever entity it's about) — never inferred here. */
-  organizationId: string
+  /** The agency this entry belongs to — it shows in THAT agency's Audit Log.
+   * An agency user's action: their own agency. A platform action about one
+   * agency (grant, suspend, a pool account it holds): that agency. A
+   * platform-level action (settings, plans, the platform account's own 2FA):
+   * null — never the platform admin's profile org, which is org zero and
+   * would leak the row into xRush Agency's log (000078). */
+  organizationId: string | null
 }
 
 /**
@@ -26,7 +28,7 @@ export interface AuditEntry {
 export async function writeAudit(entry: AuditEntry): Promise<void> {
   try {
     const admin = getSupabaseAdminClient()
-    await admin.from('audit_logs').insert({
+    const { error } = await admin.from('audit_logs').insert({
       actor_user_id: entry.actorUserId,
       action: entry.action,
       entity_type: entry.entityType,
@@ -36,6 +38,7 @@ export async function writeAudit(entry: AuditEntry): Promise<void> {
       metadata: entry.metadata ?? null,
       organization_id: entry.organizationId,
     })
+    if (error) console.error('[audit] failed to write entry', entry.action, error.message)
   } catch (err) {
     console.error('[audit] failed to write entry', entry.action, err)
   }

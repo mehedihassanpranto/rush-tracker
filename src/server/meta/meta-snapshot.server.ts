@@ -38,7 +38,7 @@ export interface SnapshotResult {
  */
 export async function refreshMetaSnapshots(
   rows: Array<SnapshotRow>,
-  rename?: { actorUserId: string; auditOrganizationId: (row: SnapshotRow) => Promise<string> },
+  rename?: { actorUserId: string; auditOrganizationId: (row: SnapshotRow) => Promise<string | null> },
 ): Promise<SnapshotResult> {
   const admin = getSupabaseAdminClient()
   const groups = new Map<string, { scope: MetaCredentialScope; rows: Array<SnapshotRow> }>()

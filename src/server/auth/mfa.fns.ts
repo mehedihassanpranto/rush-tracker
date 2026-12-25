@@ -28,6 +28,7 @@ import {
   mfaVerifySchema,
 } from '@/schemas/security'
 import { UserError } from '@/lib/errors/user-error'
+import { actorAuditOrganizationId } from '@/lib/audit/actor-org'
 
 /**
  * Two-factor sign-in (TOTP authenticator apps) and password changes.
@@ -121,7 +122,7 @@ export const confirmMfaEnrollFn = createServerFn({ method: 'POST' })
     await verifyCode(user.id, data.factor_id, data.code)
     await writeAudit({
       actorUserId: user.id,
-      organizationId: user.organizationId,
+      organizationId: actorAuditOrganizationId(user),
       action: 'MFA_ENABLED',
       entityType: 'USER',
       entityId: user.id,
@@ -161,7 +162,7 @@ export const removeMfaFactorFn = createServerFn({ method: 'POST' })
     if (error) throw new Error(error.message)
     await writeAudit({
       actorUserId: user.id,
-      organizationId: user.organizationId,
+      organizationId: actorAuditOrganizationId(user),
       action: 'MFA_DISABLED',
       entityType: 'USER',
       entityId: user.id,
@@ -255,7 +256,7 @@ export const changePasswordFn = createServerFn({ method: 'POST' })
     if (error) throw new Error(error.message)
     await writeAudit({
       actorUserId: user.id,
-      organizationId: user.organizationId,
+      organizationId: actorAuditOrganizationId(user),
       action: 'PASSWORD_CHANGED',
       entityType: 'USER',
       entityId: user.id,

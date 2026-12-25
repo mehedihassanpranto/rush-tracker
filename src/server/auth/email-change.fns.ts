@@ -14,6 +14,7 @@ import {
 import { assertCurrentPassword, requestIp } from '@/server/auth/password-check.service'
 import { changeEmailSchema, confirmEmailChangeSchema } from '@/schemas/security'
 import { UserError } from '@/lib/errors/user-error'
+import { actorAuditOrganizationId } from '@/lib/audit/actor-org'
 
 /**
  * Change your own sign-in email.
@@ -83,7 +84,7 @@ export const requestEmailChangeFn = createServerFn({ method: 'POST' })
 
     await writeAudit({
       actorUserId: user.id,
-      organizationId: user.organizationId,
+      organizationId: actorAuditOrganizationId(user),
       action: 'EMAIL_CHANGE_REQUESTED',
       entityType: 'USER',
       entityId: user.id,
@@ -123,13 +124,22 @@ export const confirmEmailChangeFn = createServerFn({ method: 'POST' })
     const user = result.user
     const { data: profile } = await getSupabaseAdminClient()
       .from('user_profiles')
-      .select('organization_id')
+      .select('organization_id, is_platform_admin, role:roles(key)')
       .eq('user_id', user.id)
       .maybeSingle()
     if (profile) {
+      const p = profile as unknown as {
+        organization_id: string
+        is_platform_admin: boolean
+        role: { key: string } | null
+      }
       await writeAudit({
         actorUserId: user.id,
-        organizationId: (profile as { organization_id: string }).organization_id,
+        organizationId: actorAuditOrganizationId({
+          role: p.role?.key ?? 'CLIENT',
+          isPlatformAdmin: p.is_platform_admin,
+          organizationId: p.organization_id,
+        }),
         action: 'EMAIL_CHANGED',
         entityType: 'USER',
         entityId: user.id,

@@ -103,7 +103,7 @@ export const updatePlatformIntegrationSettingsFn = createServerFn({ method: 'POS
     // raw secret value, only which fields changed.
     await writeAudit({
       actorUserId: actor.id,
-      organizationId: actor.organizationId,
+      organizationId: null, // platform-level row (000078)
       action: 'PLATFORM_INTEGRATION_SETTINGS_UPDATED',
       entityType: 'PLATFORM_SETTINGS',
       entityId: null,
@@ -127,7 +127,7 @@ export const clearPlatformIntegrationSettingFn = createServerFn({ method: 'POST'
 
     await writeAudit({
       actorUserId: actor.id,
-      organizationId: actor.organizationId,
+      organizationId: null, // platform-level row (000078)
       action: 'PLATFORM_INTEGRATION_SETTINGS_CLEARED',
       entityType: 'PLATFORM_SETTINGS',
       entityId: null,

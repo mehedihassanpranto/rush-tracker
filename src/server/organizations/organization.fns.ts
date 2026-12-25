@@ -297,7 +297,7 @@ export const createOrganizationFn = createServerFn({ method: 'POST' })
 
       await writeAudit({
         actorUserId: actor.id,
-        organizationId: actor.organizationId,
+        organizationId: (org as Organization).id,
         action: 'ORGANIZATION_CREATED',
         entityType: 'ORGANIZATION',
         entityId: (org as Organization).id,
@@ -351,7 +351,7 @@ export const createOrganizationAdminFn = createServerFn({ method: 'POST' })
 
     await writeAudit({
       actorUserId: actor.id,
-      organizationId: actor.organizationId,
+      organizationId: data.organization_id,
       action: 'ORGANIZATION_ADMIN_CREATED',
       entityType: 'ORGANIZATION',
       entityId: data.organization_id,
@@ -439,7 +439,7 @@ export const setOrganizationAdminStatusFn = createServerFn({ method: 'POST' })
 
     await writeAudit({
       actorUserId: actor.id,
-      organizationId: actor.organizationId,
+      organizationId: data.organization_id,
       action: 'ORGANIZATION_ADMIN_STATUS_CHANGED',
       entityType: 'ORGANIZATION',
       entityId: data.organization_id,
@@ -509,7 +509,7 @@ export const deleteOrganizationAdminFn = createServerFn({ method: 'POST' })
 
     await writeAudit({
       actorUserId: actor.id,
-      organizationId: actor.organizationId,
+      organizationId: data.organization_id,
       action: 'ORGANIZATION_ADMIN_DELETED',
       entityType: 'ORGANIZATION',
       entityId: data.organization_id,
@@ -553,7 +553,7 @@ export const updateOrganizationFn = createServerFn({ method: 'POST' })
 
     await writeAudit({
       actorUserId: actor.id,
-      organizationId: actor.organizationId,
+      organizationId: data.id,
       action: 'ORGANIZATION_UPDATED',
       entityType: 'ORGANIZATION',
       entityId: data.id,
@@ -604,7 +604,7 @@ export const updateOrganizationSubscriptionStatusFn = createServerFn({
 
     await writeAudit({
       actorUserId: actor.id,
-      organizationId: actor.organizationId,
+      organizationId: data.id,
       action: 'ORGANIZATION_SUBSCRIPTION_STATUS_CHANGED',
       entityType: 'ORGANIZATION',
       entityId: data.id,
@@ -724,7 +724,7 @@ export const deleteOrganizationFn = createServerFn({ method: 'POST' })
     // so it is not itself caught by the deletion below.
     await writeAudit({
       actorUserId: actor.id,
-      organizationId: actor.organizationId,
+      organizationId: null, // the agency is gone — a platform-level row
       action: 'ORGANIZATION_DELETED',
       entityType: 'ORGANIZATION',
       entityId: data.id,
