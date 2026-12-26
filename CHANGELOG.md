@@ -6,6 +6,18 @@ changes — see the "Changelog convention" note in `CLAUDE.md`.
 
 ---
 
+## 2026-12-27
+
+**Dev server: "431 Request Header Fields Too Large"** (found and verified
+2026-12-16, shipped today). Every page on `npm run dev` failed with Vite's
+431 warning. Browsers share one cookie jar for `localhost` across ports, and
+Chrome held ~18.8 KB of it — mostly Supabase sessions and PKCE verifiers from
+other local projects — over Node's 16 KB header limit. `npm run dev` now
+starts Vite with `--max-http-header-size=65536` (cross-platform: `node …
+vite.js`, not `NODE_OPTIONS`). Verified: an 18.5 KB cookie gets 431 without
+the flag and 200 with it. Dev only — production is untouched; e2e and CI
+start Vite directly in a clean browser, so they never hit this.
+
 ## 2026-12-26
 
 **Consumption billing switched on in production** for xRush Agency and

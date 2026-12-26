@@ -301,6 +301,8 @@ short; detail belongs in the changelog.
   server's first page ("reading 'useEffect'", 504 Outdated Optimize Dep —
   CI's first e2e test). Add it to `optimizeDeps.include`; `DEBUG=vite:deps`
   names it.
+- Dev only: `npm run dev` raises Node's header limit to 64 KB — `localhost`
+  cookies from other local projects pass 16 KB → Vite 431. Keep the flag.
 - `createServerFn().validator(schema)` (`.inputValidator()` is deprecated).
   Request helpers come from `@tanstack/react-start/server`. A thrown error
   comes back as HTTP **200** with a serialized `$TSR/Error` body — an
