@@ -99,11 +99,11 @@ function PaymentsPage() {
               <TableHead className="text-right">Amount</TableHead>
               <TableHead className="text-right whitespace-nowrap">USD rate</TableHead>
               <TableHead className="text-right">USD</TableHead>
-              <TableHead>Send to</TableHead>
+              <TableHead className="whitespace-nowrap">Send to</TableHead>
               <TableHead>Status</TableHead>
               <TableHead>Date</TableHead>
               <TableHead>Notes</TableHead>
-              <TableHead className="w-12">
+              <TableHead className="w-24">
                 <span className="sr-only">Edit</span>
               </TableHead>
             </TableRow>
@@ -170,14 +170,14 @@ function PaymentsPage() {
                 <TableCell className="py-1 text-right">
                   {editable(p) && (
                     <Button
-                      variant="ghost"
-                      size="icon"
-                      className="size-8"
+                      variant="outline"
+                      size="sm"
+                      className="h-8"
                       aria-label={`Edit ${p.payment_number}`}
-                      title="Edit payment"
                       onClick={() => setEditing({ ...p, clientName: p.client?.name ?? null })}
                     >
                       <Pencil className="size-4" />
+                      Edit
                     </Button>
                   )}
                 </TableCell>
