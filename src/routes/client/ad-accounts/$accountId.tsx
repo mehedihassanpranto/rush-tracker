@@ -10,7 +10,11 @@ import {
 } from '@/server/limit-requests/limit-request.fns'
 import { listMyAccountsMetaRemainingFn } from '@/server/meta/meta.fns'
 import { myConsumptionFn } from '@/server/finance/consumption.fns'
-import { AdCreditSummary, ConsumptionFinancialSummary } from '@/components/shared/consumption'
+import {
+  AccountPositionCard,
+  AdCreditSummary,
+  ConsumptionFinancialSummary,
+} from '@/components/shared/consumption'
 import { dec, formatCurrencyAmount, formatUsd } from '@/lib/money/money'
 import { LOW_BALANCE_THRESHOLD } from '@/lib/meta/thresholds'
 import { PageHeader } from '@/components/shared/page-header'
@@ -150,18 +154,19 @@ function MyAdAccountPage() {
         <TabsContent value="overview" className="flex flex-col gap-4 pt-2">
           {consumption?.live && (
             <div className="space-y-4">
+              <AccountPositionCard figures={bucket} loading={consumptionLoading} audience="client" scope="account" />
               <AdCreditSummary
                 figures={bucket}
                 loading={consumptionLoading}
                 reviewCount={bucket?.needs_review ? 1 : 0}
               />
-              <ConsumptionFinancialSummary figures={bucket} loading={consumptionLoading} />
+              <ConsumptionFinancialSummary figures={bucket} loading={consumptionLoading} audience="client" />
             </div>
           )}
           <div className="grid gap-4 sm:grid-cols-3">
             <StatCard label="Current limit" value={formatUsd(account.current_limit_usd)} />
             <StatCard
-              label="Remaining"
+              label={consumption?.live ? 'Spendable on Meta' : 'Remaining'}
               hint="Limit left to spend, from Meta"
               loading={remainingLoading}
               value={r ? formatCurrencyAmount(r.remaining, r.currency) : '—'}

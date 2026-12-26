@@ -12,7 +12,11 @@ import {
 import type { ClientDashboardStats } from '@/server/dashboard/dashboard.fns'
 import { myNetPayableFn } from '@/server/finance/net-due.fns'
 import { myConsumptionFn } from '@/server/finance/consumption.fns'
-import { AdCreditSummary, ConsumptionFinancialSummary } from '@/components/shared/consumption'
+import {
+  AccountPositionCard,
+  AdCreditSummary,
+  ConsumptionFinancialSummary,
+} from '@/components/shared/consumption'
 import { setActiveClientFn } from '@/server/auth/portal-session.fns'
 import { formatBdt, formatUsd } from '@/lib/money/money'
 import { cn } from '@/lib/utils'
@@ -147,14 +151,12 @@ function ClientDashboard() {
       {seesBilling &&
         (live ? (
           <div className="space-y-4">
+            <AccountPositionCard figures={consumption.client} audience="client" />
             <AdCreditSummary
               figures={consumption.client}
               reviewCount={consumption.client.review_accounts}
             />
-            <ConsumptionFinancialSummary
-              figures={consumption.client}
-              unallocatedUsd={consumption.client.unallocated_usd}
-            />
+            <ConsumptionFinancialSummary figures={consumption.client} audience="client" />
           </div>
         ) : (
           <NetDueCards

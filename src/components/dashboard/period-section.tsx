@@ -33,8 +33,9 @@ const fmtDay = (d: string) =>
   new Date(`${d}T00:00:00Z`).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
 
 /**
- * Dashboards (owner request, 2026-10-23): USD spent on Meta, limits approved
- * and payments for today / yesterday (added 2026-10-26) / this week (from
+ * Dashboards (owner request, 2026-10-23): USD spent on Meta ("Credit consumed"
+ * once the agency bills on consumption), limits approved and payments (USD,
+ * taka beside — owner's addendum 2026-12-26) for today / yesterday (added 2026-10-26) / this week (from
  * Sunday) / this month / last month — totals, then day by day (for periods
  * longer than a day). Spend is Meta's own daily figure, cached; Refresh
  * fetches it again (at most once a minute). `agency` covers the
@@ -65,6 +66,8 @@ export function PeriodSection({
   const oneClient = audience === 'agency' && clientId ? clientId : null
   const keyBase = oneClient ? ['agency-client-period', oneClient] : [`${audience}-dashboard-period`]
   const paidLabel = audience === 'client' ? 'You paid' : oneClient ? 'Paid by client' : 'Paid by clients'
+  // Switched over, the spend IS the credit consumed (what's billed).
+  const spendLabel = consumptionLive ? 'Credit consumed' : 'USD spent'
 
   const q = useQuery({
     queryKey: [...keyBase, period],
@@ -133,7 +136,7 @@ export function PeriodSection({
       <div className={`grid grid-cols-2 gap-3 sm:gap-4 ${billing ? 'sm:grid-cols-3' : ''}`}>
         <StatCard
           className={billing ? 'col-span-2 sm:col-span-1' : undefined}
-          label="USD spent"
+          label={spendLabel}
           hint={r ? `On Meta, ${r.from === r.to ? fmtDay(r.from) : `${fmtDay(r.from)} – ${fmtDay(r.to)}`}` : 'On Meta'}
           value={r ? formatUsd(r.totals.spend_usd) : undefined}
           loading={q.isLoading}
@@ -154,8 +157,14 @@ export function PeriodSection({
         {billing && (
           <StatCard
             label={paidLabel}
-            hint={audience === 'agency' ? 'Payments received' : 'Payments accepted'}
-            value={r ? formatBdt(r.totals.collection_bdt) : undefined}
+            hint={
+              r
+                ? `${formatBdt(r.totals.collection_bdt)} ${audience === 'agency' ? 'received' : 'accepted'}`
+                : audience === 'agency'
+                  ? 'Payments received'
+                  : 'Payments accepted'
+            }
+            value={r ? formatUsd(r.totals.collection_usd) : undefined}
             loading={q.isLoading}
           />
         )}
@@ -173,7 +182,7 @@ export function PeriodSection({
             <TableHeader>
               <TableRow>
                 <TableHead>Day</TableHead>
-                <TableHead className="text-right">USD spent</TableHead>
+                <TableHead className="text-right">{spendLabel}</TableHead>
                 <TableHead className="text-right">Limit approved</TableHead>
                 {billing && <TableHead className="text-right">{paidLabel}</TableHead>}
               </TableRow>
@@ -185,7 +194,16 @@ export function PeriodSection({
                   <TableCell className="num text-right">{d.spend_usd === '0.00' ? '—' : formatUsd(d.spend_usd)}</TableCell>
                   <TableCell className="num text-right">{d.approved_limit_usd === '0.00' ? '—' : formatUsd(d.approved_limit_usd)}</TableCell>
                   {billing && (
-                    <TableCell className="num text-right">{d.collection_bdt === '0.00' ? '—' : formatBdt(d.collection_bdt)}</TableCell>
+                    <TableCell className="text-right">
+                      {d.collection_usd === '0.00' && d.collection_bdt === '0.00' ? (
+                        '—'
+                      ) : (
+                        <span className="inline-flex flex-col items-end leading-tight">
+                          <span className="num">{formatUsd(d.collection_usd)}</span>
+                          <span className="num text-xs text-muted-foreground">{formatBdt(d.collection_bdt)}</span>
+                        </span>
+                      )}
+                    </TableCell>
                   )}
                 </TableRow>
               ))}

@@ -1,10 +1,17 @@
 import { dec } from '@/lib/money/money'
-import { emptyConsumptionClient } from '@/lib/finance/consumption'
+import {
+  assignedBreakdown,
+  assignedPartOf,
+  bdtOf,
+  emptyConsumptionClient,
+  receivedBdtOf,
+} from '@/lib/finance/consumption'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { addDays, dhakaDate } from '@/lib/dashboard/periods'
 import { refreshDailySpend } from '@/server/meta/meta-daily-spend.service'
 import type { SpendAccountRow } from '@/server/meta/meta-daily-spend.service'
 import type {
+  AssignedBreakdown,
   ConsumptionBucket,
   ConsumptionClient,
   ConsumptionStatus,
@@ -129,6 +136,8 @@ export async function consumptionBuckets(
       usd_rate: moneyOrNull(r.usd_rate),
       due_bdt: moneyOrNull(r.due_bdt),
       advance_bdt: moneyOrNull(r.advance_bdt),
+      // USD × the account's rate — the same rate the SQL uses for due_bdt.
+      billable_bdt: bdtOf(money(r.billable_usd), r.usd_rate == null ? null : String(r.usd_rate)),
       needs_review: !!r.needs_review,
     }))
     .sort(
@@ -298,6 +307,116 @@ async function inChunks<T>(ids: Array<string>, read: (chunk: Array<string>) => P
   const out: Array<T> = []
   for (let i = 0; i < ids.length; i += TX_CHUNK) out.push(...(await read(ids.slice(i, i + TX_CHUNK))))
   return out
+}
+
+/**
+ * One client's Credit Assigned split into where it came from (limits
+ * approved, opening credit, released, credit adjustments, moves). It sums
+ * the same consumption_effects() rows consumption_balances() does — only the
+ * ones that move `assigned` — so the parts add up to Credit Assigned. A
+ * reversal joins the part of the entry it reverses.
+ */
+export async function assignedBreakdownFor(
+  admin: SupabaseClient,
+  organizationId: string,
+  clientId: string,
+): Promise<AssignedBreakdown> {
+  const effects = await pagedRpc<{ entry_id: string; entry_type: string; assigned: Num }>((from, to) =>
+    admin
+      .rpc('consumption_effects', { p_organization_id: organizationId, p_client_id: clientId })
+      .neq('assigned', 0)
+      .order('entry_id')
+      .order('ad_account_id', { nullsFirst: true })
+      .range(from, to),
+  )
+
+  type Entry = {
+    id: string
+    type: string
+    reference_type: string | null
+    reference_id: string | null
+    reverses_entry_id: string | null
+  }
+  const readEntries = (ids: Array<string>) =>
+    inChunks(ids, async (chunk) => {
+      const r = await admin
+        .from('ledger_entries')
+        .select('id, type, reference_type, reference_id, reverses_entry_id')
+        .eq('organization_id', organizationId)
+        .in('id', chunk)
+      if (r.error) throw new Error(r.error.message)
+      return (r.data ?? []) as Array<Entry>
+    })
+
+  // Only an assignment's reference type and a reversal's original matter.
+  const lookup = [
+    ...new Set(
+      effects
+        .filter((e) => e.entry_type === 'CREDIT_ASSIGNMENT' || e.entry_type === 'REVERSAL')
+        .map((e) => e.entry_id),
+    ),
+  ]
+  const entries = new Map((await readEntries(lookup)).map((e) => [e.id, e]))
+  const originalOf = (e: Entry | undefined): string | null =>
+    e?.reverses_entry_id ?? (e?.reference_type === 'LEDGER_ENTRY' ? e.reference_id : null)
+  const originalIds = [
+    ...new Set(
+      effects
+        .filter((e) => e.entry_type === 'REVERSAL')
+        .map((e) => originalOf(entries.get(e.entry_id)))
+        .filter((x): x is string => !!x),
+    ),
+  ]
+  const originals = new Map((await readEntries(originalIds)).map((e) => [e.id, e]))
+
+  return assignedBreakdown(
+    effects.map((e) => {
+      let entry = entries.get(e.entry_id)
+      let type = e.entry_type
+      if (type === 'REVERSAL') {
+        const id = originalOf(entry)
+        entry = id ? originals.get(id) : undefined
+        type = entry?.type ?? 'REVERSAL'
+      }
+      return { part: assignedPartOf(type, entry?.reference_type ?? null), assigned: String(e.assigned ?? 0) }
+    }),
+  )
+}
+
+/**
+ * The taka a client actually paid: payments less refunds (PAYBACK), and the
+ * reversals of either, at the rates they were paid at — kept as a record
+ * beside Payment Received (which is in USD). Advance moves and allocations
+ * shift dollars between accounts and carry no new taka.
+ */
+export async function receivedBdtFor(
+  admin: SupabaseClient,
+  organizationId: string,
+  clientId: string,
+): Promise<string> {
+  type Row = { id: string; credit_bdt: Num; debit_bdt: Num }
+  const read = (types: Array<string>, columns: string) =>
+    pagedRpc<Row & { reverses_entry_id?: string | null; reference_type?: string | null; reference_id?: string | null }>(
+      (from, to) =>
+        admin
+          .from('ledger_entries')
+          .select(columns)
+          .eq('organization_id', organizationId)
+          .eq('client_id', clientId)
+          .in('type', types)
+          .order('id')
+          .range(from, to),
+    )
+  const [money_, reversals] = await Promise.all([
+    read(['PAYMENT', 'PAYBACK'], 'id, credit_bdt, debit_bdt'),
+    read(['REVERSAL'], 'id, credit_bdt, debit_bdt, reverses_entry_id, reference_type, reference_id'),
+  ])
+  const ids = new Set(money_.map((r) => r.id))
+  const reversed = reversals.filter((r) => {
+    const original = r.reverses_entry_id ?? (r.reference_type === 'LEDGER_ENTRY' ? r.reference_id : null)
+    return !!original && ids.has(original)
+  })
+  return receivedBdtOf([...money_, ...reversed].map((r) => ({ credit_bdt: r.credit_bdt ?? 0, debit_bdt: r.debit_bdt ?? 0 })))
 }
 
 /** The newest 500 ledger rows matching the filter, scoped to the agency. */

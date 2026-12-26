@@ -97,10 +97,45 @@ day's spend lands later with whoever holds the account then.
 ## UI
 
 Each page branches on `live` (the agency's switch): before it, the old
-figures; after it, **Ad Credit Summary** (Assigned / Consumed / Remaining) and
-**Financial Summary** (Billable / Payment Received / Outstanding Due / Advance /
-Status) on the agency client page, client dashboard, Due page and both ad
-account pages; per-account due on the accounts list; due/advance/status on the
+figures; after it, on the agency client page, client dashboard, Due page and
+both ad account pages (owner's addendum, 2026-12-26):
+
+- **Account Position** headline (replaces Net Credit; `accountPosition()` in
+  `src/lib/finance/consumption.ts`): due > 0 → "Owes $X" (red, + taka);
+  else advance > 0 → "Prepaid $X — the next $X of usage is already paid"
+  (green); else "Settled". From due/advance only, i.e. billable and paid. A
+  client total with a due on one account and advance on another shows
+  "Owes" with the advance alongside — never netted.
+- **Ad Credit Summary**: Credit Assigned · Credit Consumed · Remaining Credit
+  (negative = "Overspent $X" in red; overspend is billed, an alert only).
+  The agency also sees Credit Assigned reconciled under the figure:
+  "Limits approved $X" (LIMIT_APPROVAL + CREDIT_ASSIGNMENT — the old Total
+  approved), then any non-zero opening credit at the switch (CUTOVER
+  assignments), credit returned on release (ASSIGNMENT_REVERSAL), credit
+  adjustments and moves. `assignedBreakdownFor()` splits the same
+  `consumption_effects()` rows that feed Credit Assigned (a reversal joins
+  its original's part), so the parts always add up; clients don't see it.
+- **Financial Summary**, in the owner's row order: Payment Received ·
+  Billable Amount · Outstanding Due · Advance Payment (both with taka) ·
+  Payment Status. The client's pages word the advance "Applied automatically
+  to future usage". Billable Amount's taka = Σ each account's billable × its
+  own rate (`billable_bdt`). Payment Received's taka is the record of what
+  was actually paid (`receivedBdtFor()`: PAYMENT − PAYBACK and their
+  reversals, `credit_bdt − debit_bdt`) — at the rates paid, so it is NOT
+  comparable with Billable's taka; compare in USD.
+- **Payable to Meta** (agency client page only): the Meta Due total of the
+  client's accounts, apart from the client's figures.
+- **Breakdown** (`ConsumptionBreakdownTable`): the same rows down the side,
+  the client total, then one column per ad account (and "Not tied to an
+  account" when it holds money). A released account shows Remaining $0 —
+  release returns its unused credit (ASSIGNMENT_REVERSAL) — tagged Released.
+- Period cards: "Credit consumed" (Meta spend), "Limit approved" (credit
+  added, not billed), "Paid by client" in USD with the taka beside.
+- Meta's own figures on the agency client page are "Payable to Meta" (Meta
+  Due; agency only, never part of the client's due) and "Spendable on Meta"
+  (cap − spent), named apart from Remaining Credit.
+
+Also: per-account due on the accounts list; due/advance/status on the
 clients list, dashboard (+ highest due), Client Due Report and the platform
 support view; **Transaction history** (type, client, ad account, date filters;
 reversal by permission) on the client page's Ledger tab, the agency Ledger

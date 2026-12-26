@@ -35,10 +35,11 @@ import { clientDollarBalanceFn } from '@/server/clients/client-close.fns'
 import { listClientLimitRequestsFn } from '@/server/limit-requests/limit-request.fns'
 import { listUsableMetaAdAccountsFn } from '@/server/meta/meta.fns'
 import { clientNetReceivableFn } from '@/server/finance/net-due.fns'
-import { clientConsumptionFn } from '@/server/finance/consumption.fns'
+import { clientAssignedBreakdownFn, clientConsumptionFn } from '@/server/finance/consumption.fns'
 import {
+  AccountPositionCard,
   AdCreditSummary,
-  ConsumptionAccountsTable,
+  ConsumptionBreakdownTable,
   ConsumptionFinancialSummary,
 } from '@/components/shared/consumption'
 import {
@@ -50,6 +51,7 @@ import {
 import { AdvanceRequests } from '@/components/shared/advance-requests'
 import { TransactionHistory } from '@/components/shared/transaction-history'
 import { dec, formatBdt, formatCurrencyAmount, formatUsd } from '@/lib/money/money'
+import { StatStrip } from '@/components/shared/stat-strip'
 import { LOW_BALANCE_THRESHOLD, META_DUE_THRESHOLD } from '@/lib/meta/thresholds'
 import { hasPermission } from '@/lib/auth/types'
 import { PERMISSIONS } from '@/lib/permissions/permissions'
@@ -161,6 +163,7 @@ function ClientDetailPage() {
   const listLimitRequests = useServerFn(listClientLimitRequestsFn)
   const getDollarBalance = useServerFn(clientDollarBalanceFn)
   const getConsumption = useServerFn(clientConsumptionFn)
+  const getAssignedBreakdown = useServerFn(clientAssignedBreakdownFn)
   const setMembershipStatus = useServerFn(setClientMembershipStatusFn)
 
   const [editOpen, setEditOpen] = useState(false)
@@ -196,6 +199,13 @@ function ClientDetailPage() {
     queryFn: () => getConsumption({ data: { client_id: clientId } }),
   })
   const live = consumption?.live === true
+  // Credit Assigned reconciled with the limits approved (the old "Total
+  // approved"), shown under the figure.
+  const { data: assignedBreakdown } = useQuery({
+    queryKey: ['consumption', 'assigned', clientId],
+    queryFn: () => getAssignedBreakdown({ data: { client_id: clientId } }),
+    enabled: live,
+  })
   const buckets = consumption?.buckets ?? []
   const dueByAccount = new Map(
     buckets.filter((b) => b.ad_account_id).map((b) => [b.ad_account_id as string, b]),
@@ -400,16 +410,34 @@ function ClientDetailPage() {
 
       {live ? (
         <div className="mb-6 space-y-4">
+          <AccountPositionCard figures={consumption?.client} loading={consumptionLoading} />
           <AdCreditSummary
             figures={consumption?.client}
             loading={consumptionLoading}
             reviewCount={consumption?.client.review_accounts ?? 0}
+            assigned={assignedBreakdown}
           />
           <ConsumptionFinancialSummary
             figures={consumption?.client}
             loading={consumptionLoading}
             unallocatedUsd={unallocated}
           />
+          {/* What the agency owes Meta on this client's accounts — the
+              agency's own obligation, never part of the client's due. This
+              page is agency-only; the client portal never shows it. */}
+          {totalMetaDueUsd != null && (
+            <section aria-label="Payable to Meta" className="space-y-2">
+              <StatStrip
+                stats={[
+                  {
+                    label: 'Payable to Meta',
+                    value: formatUsd(totalMetaDueUsd),
+                    hint: 'Owed by the agency to Meta — not part of this client’s due',
+                  },
+                ]}
+              />
+            </section>
+          )}
         </div>
       ) : (
         financials && (
@@ -451,7 +479,7 @@ function ClientDetailPage() {
               <h2 className="text-sm font-medium text-muted-foreground">
                 Ad accounts — credit and billing
               </h2>
-              <ConsumptionAccountsTable buckets={buckets} linkTo="agency" />
+              <ConsumptionBreakdownTable buckets={buckets} total={consumption?.client} linkTo="agency" />
             </section>
           )}
           {live && (
@@ -502,8 +530,17 @@ function ClientDetailPage() {
                   <TableHead className="text-right">{live ? 'Due (USD / BDT)' : 'Owes (USD / BDT)'}</TableHead>
                   <TableHead className="text-right">Per USD</TableHead>
                   <TableHead className="text-right">Current limit</TableHead>
-                  <TableHead className="text-right">Remaining</TableHead>
-                  <TableHead className="text-right">Meta Due</TableHead>
+                  {/* Meta's own headroom (spend cap − spent). Switched over it sits
+                      next to "Remaining Credit" (assigned − consumed), so it's
+                      named for what it is. */}
+                  <TableHead className="text-right" title="Meta spend cap − amount spent, as Meta reports it">
+                    {live ? 'Spendable on Meta' : 'Remaining'}
+                  </TableHead>
+                  {/* Meta Due: what the account owes Meta — agency only, never
+                      part of the client's due (owner's addendum, 2026-12-26). */}
+                  <TableHead className="text-right" title="Meta Due — the balance this account owes Meta. Agency only; never part of the client's due.">
+                    Payable to Meta
+                  </TableHead>
                   <TableHead>Status</TableHead>
                 </TableRow>
               </TableHeader>
@@ -656,7 +693,11 @@ function ClientDetailPage() {
                       <StatusBadge status={a.type} />
                     </TableCell>
                     <TableCell className="num text-right font-medium">
-                      {a.amount_usd != null ? formatUsd(a.amount_usd) : '—'}
+                      {a.amount_usd != null ? (
+                        formatUsd(a.amount_usd)
+                      ) : (
+                        <span className="text-xs font-normal text-muted-foreground">USD missing</span>
+                      )}
                     </TableCell>
                     <TableCell className="num text-right text-muted-foreground">
                       {formatBdt(a.amount_bdt)}

@@ -13,14 +13,18 @@ import { writeAudit } from '@/server/audit/audit.service'
 import { notifyAdmins, notifyClientMembers } from '@/server/notifications/notification.service'
 import { UserError } from '@/lib/errors/user-error'
 import {
+  assignedBreakdownFor,
   consumptionBuckets,
   consumptionClientOf,
   consumptionClients,
   consumptionLive,
   consumptionTotals,
   listTransactions,
+  receivedBdtFor,
 } from '@/server/finance/consumption.service'
+import { billableBdtOf } from '@/lib/finance/consumption'
 import type {
+  AssignedBreakdown,
   ConsumptionBucket,
   ConsumptionClient,
   ConsumptionTotals,
@@ -73,12 +77,21 @@ export interface ClientConsumption {
 
 async function clientConsumption(organizationId: string, clientId: string): Promise<ClientConsumption> {
   const admin = getSupabaseAdminClient()
-  const [live, clients, buckets] = await Promise.all([
+  const [live, clients, buckets, receivedBdt] = await Promise.all([
     consumptionLive(admin, organizationId),
     consumptionClients(admin, organizationId, clientId),
     consumptionBuckets(admin, organizationId, clientId),
+    receivedBdtFor(admin, organizationId, clientId),
   ])
-  return { live, client: consumptionClientOf(clients, clientId), buckets }
+  return {
+    live,
+    client: {
+      ...consumptionClientOf(clients, clientId),
+      billable_bdt: billableBdtOf(buckets),
+      received_bdt: receivedBdt,
+    },
+    buckets,
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -92,6 +105,16 @@ export const clientConsumptionFn = createServerFn({ method: 'GET' })
     const actor = await requireAdmin(PERMISSIONS.CLIENTS_VIEW)
     await ownedClient(actor.organizationId, data.client_id)
     return clientConsumption(actor.organizationId, data.client_id)
+  })
+
+/** Agency only: the client's Credit Assigned reconciled with the limits
+ * approved (the old "Total approved"). */
+export const clientAssignedBreakdownFn = createServerFn({ method: 'GET' })
+  .validator(z.object({ client_id: z.uuid() }))
+  .handler(async ({ data }): Promise<AssignedBreakdown> => {
+    const actor = await requireAdmin(PERMISSIONS.CLIENTS_VIEW)
+    await ownedClient(actor.organizationId, data.client_id)
+    return assignedBreakdownFor(getSupabaseAdminClient(), actor.organizationId, data.client_id)
   })
 
 /** The signed-in client's own figures. */

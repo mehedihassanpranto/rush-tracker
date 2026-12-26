@@ -35,7 +35,11 @@ import { dec, formatCurrencyAmount, formatUsd } from '@/lib/money/money'
 import { rateNote } from '@/lib/money/currency'
 import { OwesBdt } from '@/components/shared/owes'
 import { accountConsumptionFn } from '@/server/finance/consumption.fns'
-import { AdCreditSummary, ConsumptionFinancialSummary } from '@/components/shared/consumption'
+import {
+  AccountPositionCard,
+  AdCreditSummary,
+  ConsumptionFinancialSummary,
+} from '@/components/shared/consumption'
 import { LOW_BALANCE_THRESHOLD } from '@/lib/meta/thresholds'
 import { canMutateSpendCap } from '@/lib/meta/credential-scope'
 import { hasPermission } from '@/lib/auth/types'
@@ -412,6 +416,7 @@ function AccountDetailPage() {
 
       {live && holderBucket && (
         <div className="mb-6 space-y-4">
+          <AccountPositionCard figures={holderBucket} loading={consumptionLoading} scope="account" />
           <AdCreditSummary
             figures={holderBucket}
             loading={consumptionLoading}
