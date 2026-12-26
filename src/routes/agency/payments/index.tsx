@@ -2,11 +2,15 @@ import { useState } from 'react'
 import { Link, createFileRoute } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { useServerFn } from '@tanstack/react-start'
-import { Wallet } from 'lucide-react'
+import { Pencil, Wallet } from 'lucide-react'
 
 import { listPaymentsFn } from '@/server/payments/payment.fns'
 import { formatBdt, formatUsd } from '@/lib/money/money'
 import { formatRate } from '@/lib/money/currency'
+import { canEditPayment } from '@/lib/payments/edit'
+import { EditPaymentDialog } from '@/components/admin/payment/edit-payment-dialog'
+import type { EditPaymentTarget } from '@/components/admin/payment/edit-payment-dialog'
+import type { PaymentWithClient } from '@/types/domain'
 import { PageHeader } from '@/components/shared/page-header'
 import { StatusBadge } from '@/components/shared/status-badge'
 import { railClassName, type RailHealth } from '@/components/shared/status-rail'
@@ -56,7 +60,10 @@ function fmtDateTime(value: string): string {
 
 function PaymentsPage() {
   const listPayments = useServerFn(listPaymentsFn)
+  const { user } = Route.useRouteContext()
   const [filter, setFilter] = useState<Filter>('PENDING')
+  const [editing, setEditing] = useState<EditPaymentTarget | null>(null)
+  const editable = (p: PaymentWithClient) => !!user && canEditPayment(user, p.status)
 
   const { data: payments, isLoading } = useQuery({
     queryKey: ['payments', filter],
@@ -96,13 +103,16 @@ function PaymentsPage() {
               <TableHead>Status</TableHead>
               <TableHead>Date</TableHead>
               <TableHead>Notes</TableHead>
+              <TableHead className="w-12">
+                <span className="sr-only">Edit</span>
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {isLoading &&
               Array.from({ length: 4 }).map((_, i) => (
                 <TableRow key={i}>
-                  <TableCell colSpan={9}>
+                  <TableCell colSpan={10}>
                     <Skeleton className="h-6 w-full" />
                   </TableCell>
                 </TableRow>
@@ -110,7 +120,7 @@ function PaymentsPage() {
 
             {!isLoading && (payments?.length ?? 0) === 0 && (
               <TableRow>
-                <TableCell colSpan={9}>
+                <TableCell colSpan={10}>
                   <div className="flex flex-col items-center gap-2 py-10 text-center text-sm text-muted-foreground">
                     <Wallet className="size-8 opacity-40" />
                     No {filter === 'ALL' ? '' : filter.toLowerCase()} payments.
@@ -157,11 +167,33 @@ function PaymentsPage() {
                 <TableCell className="max-w-xs truncate text-muted-foreground">
                   {p.admin_note ?? p.rejection_reason ?? '—'}
                 </TableCell>
+                <TableCell className="py-1 text-right">
+                  {editable(p) && (
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="size-8"
+                      aria-label={`Edit ${p.payment_number}`}
+                      title="Edit payment"
+                      onClick={() => setEditing({ ...p, clientName: p.client?.name ?? null })}
+                    >
+                      <Pencil className="size-4" />
+                    </Button>
+                  )}
+                </TableCell>
               </TableRow>
             ))}
           </TableBody>
         </Table>
       </Card>
+
+      <EditPaymentDialog
+        payment={editing}
+        open={editing !== null}
+        onOpenChange={(o) => {
+          if (!o) setEditing(null)
+        }}
+      />
     </div>
   )
 }

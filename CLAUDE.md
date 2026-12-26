@@ -159,6 +159,9 @@ short; detail belongs in the changelog.
   `SECURITY DEFINER` RPCs (`approve_limit_request`, `approve_payment`,
   `submit_payment`, assign/release/transfer). Errors raised as `CODE: message`
   are unwrapped by `friendlyRpcError()`.
+  A payment is edited only through `edit_payment` (000080): an approved
+  one's amount/rate change reverses its credit and re-posts it (Super Admin
+  + reason for anything not pending) — never update those columns directly.
 - **Dollar ledger** (owner, 2026-12-17; 000072/000075): the client owes
   dollars. Every `ledger_entries` row carries `debit_usd`/`credit_usd` (NOT
   NULL since 000075) beside the taka — any new writer must set both. Read dues

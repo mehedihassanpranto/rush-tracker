@@ -8,6 +8,26 @@ changes — see the "Changelog convention" note in `CLAUDE.md`.
 
 ## 2026-12-26
 
+**Edit any payment — pending, approved, rejected, cancelled** (owner's
+request; migration 000080 `edit_payment`). An Edit button on every row of
+every Payments tab and on the payment page.
+- Pending: amount, Send to, reference, note — anyone who can approve
+  payments; the USD rate is still chosen at approval.
+- Approved / rejected / cancelled: the agency's **Super Admin only**, with a
+  reason (owner's choice). An approved payment's amount or rate change
+  **corrects the ledger** (owner's choice): its credit is reversed
+  (`reverse_financial_transaction`, so it shows in Adjustments) and the
+  corrected credit posted; nothing on the ledger is rewritten. A second
+  correction reverses the corrected entry. The dialog previews the new
+  dollars and the difference; the client is notified (`PAYMENT_CORRECTED`).
+  On consumption billing the difference lands like any payment (extra money
+  pays the oldest due).
+- Every edit writes `PAYMENT_EDITED` with before, after and reason.
+- Tests: unit (`planPaymentEdit`, `canEditPayment`); live on staging
+  (pending/approved/rejected/cancelled rules, reversal chain, dollar due,
+  consumption paid/due/advance, isolation, browser roles refused); e2e
+  `payments-edit.spec.ts`.
+
 **Tenant isolation — a row can no longer be saved under the wrong agency**
 (owner's report: an xRush Digital client's limit request showed in xRush
 Agency's portal; `docs/TENANT_ISOLATION_AUDIT.md`). No incident rows exist on
