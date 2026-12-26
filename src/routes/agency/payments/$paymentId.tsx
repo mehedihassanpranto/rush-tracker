@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link, createFileRoute } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useServerFn } from '@tanstack/react-start'
-import { ArrowLeft, FileText, Loader2 } from 'lucide-react'
+import { ArrowLeft, FileText, Loader2, Pencil } from 'lucide-react'
 import { toast } from 'sonner'
 
 import {
@@ -22,6 +22,8 @@ import {
 } from '@/components/ui/select'
 import { convertForeignPaymentToUsdAtEntry, formatRate, usableRate } from '@/lib/money/currency'
 import { hasPermission } from '@/lib/auth/types'
+import { canEditPayment } from '@/lib/payments/edit'
+import { EditPaymentDialog } from '@/components/admin/payment/edit-payment-dialog'
 import { PERMISSIONS } from '@/lib/permissions/permissions'
 import { ProofViewerDialog } from '@/components/shared/proof-viewer'
 import { PageHeader } from '@/components/shared/page-header'
@@ -71,6 +73,7 @@ function PaymentDetailPage() {
   const [rejectOpen, setRejectOpen] = useState(false)
   const [reason, setReason] = useState('')
   const [proofOpen, setProofOpen] = useState(false)
+  const [editOpen, setEditOpen] = useState(false)
   const [editingAmount, setEditingAmount] = useState(false)
   const [amountDraft, setAmountDraft] = useState('')
   // null = untouched: the client's own rate.
@@ -180,8 +183,14 @@ function PaymentDetailPage() {
 
       <div className="grid gap-4">
         <Card>
-          <CardHeader className="pb-2">
+          <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
             <CardTitle className="text-base">Payment</CardTitle>
+            {user && canEditPayment(user, payment.status) && (
+              <Button variant="outline" size="sm" onClick={() => setEditOpen(true)}>
+                <Pencil className="size-4" />
+                Edit
+              </Button>
+            )}
           </CardHeader>
           <CardContent>
             <Row
@@ -411,6 +420,12 @@ function PaymentDetailPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <EditPaymentDialog
+        payment={{ ...payment, clientName: payment.client?.name ?? null }}
+        open={editOpen}
+        onOpenChange={setEditOpen}
+      />
 
       <ProofViewerDialog
         open={proofOpen}

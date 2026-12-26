@@ -25,6 +25,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { PERMISSIONS } from '@/lib/permissions/permissions'
 import {
   paymentApproveSchema,
+  paymentEditSchema,
   paymentIdSchema,
   paymentListSchema,
   paymentRejectSchema,
@@ -450,6 +451,78 @@ export const approvePaymentFn = createServerFn({ method: 'POST' })
       })
     }
     return { ledger_id: ledgerId as string }
+  })
+
+export interface PaymentEditResult {
+  status: Payment['status']
+  /** An approved payment's amount or rate changed: the ledger was corrected. */
+  money_changed: boolean
+  /** What changed, before and after (the audit row has the same). */
+  old: Record<string, string | number | null>
+  new: Record<string, string | number | null>
+}
+
+/**
+ * Edit a payment in any status (000080). Pending: anyone who can approve
+ * payments. Approved / rejected / cancelled: the agency's Super Admin only,
+ * with a reason. An approved payment's amount or rate correction reverses its
+ * ledger credit and posts the corrected one — inside the RPC, row-locked.
+ */
+export const editPaymentFn = createServerFn({ method: 'POST' })
+  .validator(paymentEditSchema)
+  .handler(async ({ data }): Promise<PaymentEditResult> => {
+    const actor = await requireAdmin(PERMISSIONS.PAYMENTS_APPROVE)
+    const admin = getSupabaseAdminClient()
+    const { data: pay, error: pErr } = await admin
+      .from('payments')
+      .select('id, status, client_id, payment_number')
+      .eq('id', data.id)
+      .eq('organization_id', actor.organizationId)
+      .maybeSingle()
+    if (pErr) throw new Error(pErr.message)
+    if (!pay) throw new UserError('Payment not found')
+    const p = pay as { id: string; status: Payment['status']; client_id: string; payment_number: string }
+    if (p.status !== 'PENDING' && actor.role !== 'SUPER_ADMIN') {
+      throw new UserError(`Only the agency owner can edit a payment that is already ${p.status.toLowerCase()}`)
+    }
+
+    const { data: result, error } = await admin.rpc('edit_payment', {
+      p_payment_id: data.id,
+      p_organization_id: actor.organizationId,
+      p_actor: actor.id,
+      p_amount_bdt: data.amount_bdt ?? null,
+      p_usd_rate: data.usd_rate ?? null,
+      p_payment_method: data.payment_method ?? null,
+      p_transaction_reference: data.transaction_reference ?? null,
+      p_admin_note: data.admin_note ?? null,
+      p_reason: data.reason ?? null,
+    })
+    if (error) {
+      // `CODE: message` is the user's to fix (no change, no reason, …).
+      const m = /^([A-Z_]+):\s*(.+)$/s.exec(error.message)
+      if (m) throw new UserError(m[2])
+      throw new Error(error.message)
+    }
+    const r = result as PaymentEditResult
+
+    if (r.money_changed) {
+      const { data: now } = await admin
+        .from('payments')
+        .select('amount_bdt, usd_rate, amount_usd')
+        .eq('id', data.id)
+        .maybeSingle()
+      if (now) {
+        const n = now as { amount_bdt: number; usd_rate: number; amount_usd: number }
+        await notifyClientMembers(p.client_id, {
+          type: 'PAYMENT_CORRECTED',
+          title: 'Payment corrected',
+          message: `${p.payment_number} now counts as ${formatUsd(String(n.amount_usd))} (${formatBdt(String(n.amount_bdt))} at ${formatRate(String(n.usd_rate))})`,
+          entityType: 'PAYMENT',
+          entityId: data.id,
+        })
+      }
+    }
+    return r
   })
 
 export const rejectPaymentFn = createServerFn({ method: 'POST' })
