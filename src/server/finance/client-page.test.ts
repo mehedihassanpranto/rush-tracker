@@ -261,17 +261,20 @@ describe.skipIf(!creds)('client detail page — identities and isolation', () =>
   it('every switched agency on staging satisfies the identities (no bucket fails)', async () => {
     const { data: orgs, error } = await admin
       .from('organizations')
-      .select('id')
+      .select('id, created_at')
       .not('consumption_since', 'is', null)
       .order('created_at', { ascending: false })
       .limit(15)
     expect(error).toBeNull()
     const failures: Array<string> = []
-    for (const { id } of orgs ?? []) {
+    for (const { id, created_at } of orgs ?? []) {
       for (const b of await consumptionBuckets(admin, id as string)) {
         for (const f of identityFailures(b)) failures.push(`${id} ${b.account_code ?? 'unallocated'}: ${f}`)
       }
       // Credit Assigned's parts add up to it, and nothing is left unexplained.
+      // Two separate reads, so only on agencies no running test still writes
+      // to (test files run in parallel; their orgs are minutes old).
+      if (Date.now() - new Date(created_at as string).getTime() < 30 * 60_000) continue
       for (const [clientId, c] of await consumptionClients(admin, id as string)) {
         const b = await assignedBreakdownFor(admin, id as string, clientId)
         if (b.assigned_usd !== dec(c.assigned_usd).toFixed(2)) {
