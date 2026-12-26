@@ -51,6 +51,19 @@ export const paymentSubmitSchema = z.object({
 
 export const paymentIdSchema = z.object({ id: z.uuid() })
 
+// Edit any payment (000080). Omitted = unchanged; '' clears the reference or
+// note. The rate only applies to an approved payment; a reason is required
+// for anything but a pending one (the RPC enforces both).
+export const paymentEditSchema = z.object({
+  id: z.uuid(),
+  amount_bdt: bdtAmount.optional(),
+  usd_rate: usdRate.optional(),
+  payment_method: z.enum(PAYMENT_METHODS).optional(),
+  transaction_reference: z.string().trim().max(200).optional(),
+  admin_note: z.string().trim().max(1000).optional(),
+  reason: z.string().trim().max(500).optional(),
+})
+
 export const paymentApproveSchema = z.object({
   id: z.uuid(),
   admin_note: z.string().trim().max(1000).optional(),
