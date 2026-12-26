@@ -8,6 +8,19 @@ changes — see the "Changelog convention" note in `CLAUDE.md`.
 
 ## 2026-12-26
 
+**Consumption billing switched on in production** for xRush Agency and
+Arrow Solutions (owner's OK on the dry-run figures), after PR #51 went live.
+- `/api/cron/meta-sync` was run once first so Meta's running totals and
+  today's daily spend were read seconds apart — the opening figure subtracts
+  today's spend and the first sync posts it, so a stale daily-spend fetch
+  would bill part of today twice. A fresh dry run matched the approved one
+  to the cent except one client's $0.35 (that very effect).
+- `consumption_cutover_apply(org, null, false)` per agency:
+  `consumption_since` = 2026-12-26. Every existing ledger row, payment,
+  client, account and assignment checked unchanged (row fingerprint); only
+  opening entries and payment allocations were added. xRush Digital (no
+  clients) stays unswitched. The function refuses to run twice.
+
 **Edit any payment — pending, approved, rejected, cancelled** (owner's
 request; migration 000080 `edit_payment`). An Edit button on every row of
 every Payments tab and on the payment page.
@@ -126,7 +139,7 @@ held: tenant-input, and the RLS read checks); on the fix all pass.
 
 **Consumption billing — a client owes what its ad accounts spent**
 (`docs/CONSUMPTION_ACCOUNTING.md`; owner, Method A, `partial` dropped).
-Built and verified on staging; production switch-over waits for the owner.
+Built and verified on staging; production switched on 2026-12-26 (above).
 - **Migrations 000076–000077:** new ledger types (credit assignment/reversal,
   credit moves, credit and billing adjustments, spend, usage reversal,
   payment allocation, advance moves), `ledger_entries.ad_account_id` /
