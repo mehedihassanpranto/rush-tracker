@@ -129,6 +129,10 @@ interface MoneyFigures {
   advance_usd: string
   due_bdt: string | null
   advance_bdt: string | null
+  /** Billable × rate (each account's own); absent = USD only. */
+  billable_bdt?: string | null
+  /** Client level: the taka actually received, kept as a record. */
+  received_bdt?: string
   /** Absent (agency totals) = no Payment Status tile. */
   status?: ConsumptionStatus
 }
@@ -158,8 +162,26 @@ export function ConsumptionFinancialSummary({
       <StatStrip
         loading={loading}
         stats={[
-          { label: 'Payment Received', value: formatUsd(f.paid_usd), hint: 'Payments, less refunds' },
-          { label: 'Billable Amount', value: formatUsd(f.billable_usd), hint: 'Credit consumed, ± adjustments' },
+          {
+            label: 'Payment Received',
+            value: formatUsd(f.paid_usd),
+            // The taka is what was actually paid, at the rates paid — a
+            // record, not USD × today's rate.
+            hint:
+              f.received_bdt !== undefined
+                ? `${formatBdt(f.received_bdt)} ${audience === 'client' ? 'paid' : 'received'}, less refunds`
+                : 'Payments, less refunds',
+          },
+          {
+            label: 'Billable Amount',
+            value:
+              f.billable_bdt !== undefined ? (
+                <UsdWithBdt usd={f.billable_usd} bdt={f.billable_bdt} />
+              ) : (
+                formatUsd(f.billable_usd)
+              ),
+            hint: 'Credit consumed, ± adjustments',
+          },
           {
             label: 'Outstanding Due',
             value: <UsdWithBdt usd={f.due_usd} bdt={f.due_bdt} />,
@@ -265,7 +287,9 @@ export function AccountPositionCard({
 
 type Column = {
   key: string
-  figures: Omit<ConsumptionBucket, 'client_id' | 'ad_account_id' | 'account_code' | 'account_name' | 'active' | 'usd_rate' | 'needs_review'>
+  figures: Omit<ConsumptionBucket, 'client_id' | 'ad_account_id' | 'account_code' | 'account_name' | 'active' | 'usd_rate' | 'needs_review' | 'billable_bdt'> & {
+    billable_bdt?: string | null
+  }
   /** null = the client total; undefined account = money not tied to an account. */
   bucket: ConsumptionBucket | null
 }
@@ -308,7 +332,10 @@ export function ConsumptionBreakdownTable({
     { label: 'Credit Consumed', cell: (c) => (credit(c) ? <span className="num">{formatUsd(c.figures.consumed_usd)}</span> : '—') },
     { label: 'Remaining Credit', cell: (c) => (credit(c) ? <RemainingCredit usd={c.figures.remaining_usd} /> : '—') },
     { label: 'Payment Received', cell: (c) => <span className="num">{formatUsd(c.figures.paid_usd)}</span> },
-    { label: 'Billable Amount', cell: (c) => <span className="num">{formatUsd(c.figures.billable_usd)}</span> },
+    {
+      label: 'Billable Amount',
+      cell: (c) => <UsdWithBdt usd={c.figures.billable_usd} bdt={c.figures.billable_bdt ?? null} className="items-end" />,
+    },
     {
       label: 'Outstanding Due',
       cell: (c) => (

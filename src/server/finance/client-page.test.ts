@@ -32,7 +32,8 @@ vi.mock('@/lib/supabase/admin.server', async () => {
   }
 })
 
-const { assignedBreakdownFor, consumptionBuckets, consumptionClients, listTransactions } = await import('./consumption.service')
+const { assignedBreakdownFor, consumptionBuckets, consumptionClients, listTransactions, receivedBdtFor } =
+  await import('./consumption.service')
 const { clientPeriodTotals } = await import('@/server/dashboard/client-period.service')
 
 const creds = loadLiveTestEnv()
@@ -196,6 +197,19 @@ describe.skipIf(!creds)('client detail page — identities and isolation', () =>
       expect(p.alsoAdvanceUsd).toBe(total.advance_usd)
     })
 
+    it('Billable Amount in taka is USD × each account’s own rate', async () => {
+      const buckets = await consumptionBuckets(admin, orgA, clients.a)
+      for (const b of buckets) {
+        expect(b.billable_bdt).toBe(dec(b.billable_usd).times(dec(b.usd_rate!)).toFixed(2))
+      }
+      const own = buckets.find((b) => b.ad_account_id === accounts.ownRate)!
+      expect(own.billable_bdt).toBe(dec('7.77').times('133.33').toFixed(2))
+    })
+
+    it('the taka received is what was paid, at the rate paid — a record, not USD × rate', async () => {
+      expect(await receivedBdtFor(admin, orgA, clients.a)).toBe('9600.00') // $50 + $30 at ৳120
+    })
+
     it('Credit Assigned reconciles with the limits approved — the parts add up to it', async () => {
       const total = (await consumptionClients(admin, orgA, clients.a)).get(clients.a)!
       const b = await assignedBreakdownFor(admin, orgA, clients.a)
@@ -225,6 +239,10 @@ describe.skipIf(!creds)('client detail page — identities and isolation', () =>
       const leaked = await assignedBreakdownFor(admin, orgB, clients.a)
       expect(leaked.assigned_usd).toBe('0.00')
       expect(leaked.limits_approved_usd).toBe('0.00')
+    })
+
+    it('the taka received', async () => {
+      expect(await receivedBdtFor(admin, orgB, clients.a)).toBe('0.00')
     })
 
     it('the transaction history', async () => {

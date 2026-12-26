@@ -39,6 +39,8 @@ export interface ConsumptionBucket {
   usd_rate: string | null
   due_bdt: string | null
   advance_bdt: string | null
+  /** Billable × the account's rate (null when no rate is known). */
+  billable_bdt: string | null
   /** Spend ran past the credit on the account (Meta overshot the cap). */
   needs_review: boolean
 }
@@ -58,6 +60,11 @@ export interface ConsumptionClient {
   advance_bdt: string | null
   status: ConsumptionStatus
   review_accounts: number
+  /** Client page only: Σ each account's billable × its own rate. */
+  billable_bdt?: string | null
+  /** Client page only: the taka actually received (payments less refunds,
+   * at the rates they were paid at) — a record, not USD × today's rate. */
+  received_bdt?: string
 }
 
 export interface ConsumptionTotals {
@@ -323,4 +330,31 @@ export function assignedBreakdownText(b: AssignedBreakdown): string {
     out.push(`${d.isNegative() ? '−' : '+'}${formatUsd(d.abs().toFixed(2))} ${label}`)
   }
   return out.join(' · ')
+}
+
+/** USD × rate in taka, to the paisa (same rounding as the SQL's due_bdt);
+ * null when there is no rate. */
+export function bdtOf(usd: string, rate: string | number | null | undefined): string | null {
+  if (rate == null) return null
+  return dec(usd).times(dec(String(rate))).toFixed(2)
+}
+
+/** A client's billable in taka: each account's billable × its own rate,
+ * summed — null if an account with billing has no rate. */
+export function billableBdtOf(buckets: Array<Pick<ConsumptionBucket, 'billable_usd' | 'billable_bdt'>>): string | null {
+  let total = dec(0)
+  for (const b of buckets) {
+    if (dec(b.billable_usd).isZero()) continue
+    if (b.billable_bdt == null) return null
+    total = total.plus(dec(b.billable_bdt))
+  }
+  return total.toFixed(2)
+}
+
+/** Taka received from ledger rows: payments in, refunds out, and reversals
+ * of either (a reversal mirrors its original, so credit − debit nets it). */
+export function receivedBdtOf(rows: Array<{ credit_bdt: string | number | null; debit_bdt: string | number | null }>): string {
+  let total = dec(0)
+  for (const r of rows) total = total.plus(dec(String(r.credit_bdt ?? 0))).minus(dec(String(r.debit_bdt ?? 0)))
+  return total.toFixed(2)
 }

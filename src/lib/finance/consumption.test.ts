@@ -5,6 +5,9 @@ import {
   assignedBreakdown,
   assignedBreakdownText,
   assignedPartOf,
+  bdtOf,
+  billableBdtOf,
+  receivedBdtOf,
   remainingCreditDisplay,
 } from './consumption'
 
@@ -109,5 +112,31 @@ describe('assignedBreakdown — Credit Assigned reconciled with the limits appro
       .toBe('Limits approved $25,198.83')
     expect(assignedBreakdownText({ ...zero, limits_approved_usd: '410.00', released_usd: '-20.76', opening_usd: '0.81' }))
       .toBe('Limits approved $410.00 · +$0.81 opening credit at the switch · −$20.76 returned on release')
+  })
+})
+
+describe('taka figures', () => {
+  it('BDT is USD × the rate, to the paisa', () => {
+    expect(bdtOf('24717.31', '134')).toBe('3312119.54')
+    expect(bdtOf('7.77', '133.33')).toBe('1035.97')
+    expect(bdtOf('10', null)).toBeNull()
+  })
+
+  it("a client's billable taka is the sum of each account's, at its own rate", () => {
+    expect(billableBdtOf([
+      { billable_usd: '60.00', billable_bdt: '7200.00' },
+      { billable_usd: '7.77', billable_bdt: '1035.97' },
+      { billable_usd: '0.00', billable_bdt: null }, // no billing, no rate needed
+    ])).toBe('8235.97')
+    expect(billableBdtOf([{ billable_usd: '5.00', billable_bdt: null }])).toBeNull()
+  })
+
+  it('taka received nets refunds and reversals', () => {
+    expect(receivedBdtOf([
+      { credit_bdt: 9600, debit_bdt: 0 }, // payment
+      { credit_bdt: '1300.50', debit_bdt: 0 }, // payment
+      { credit_bdt: 0, debit_bdt: 1300.5 }, // its reversal
+      { credit_bdt: 0, debit_bdt: '600' }, // a refund (pay back)
+    ])).toBe('9000.00')
   })
 })

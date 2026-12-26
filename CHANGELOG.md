@@ -23,7 +23,12 @@ an agency is switched over; nothing changes for an unswitched agency.
   so the parts always add up to Credit Assigned (`assignedBreakdownFor`).
 - Financial Summary in the owner's order: Payment Received · Billable Amount
   · Outstanding Due · Advance Payment · Payment Status. Client pages:
-  "Applied automatically to future usage".
+  "Applied automatically to future usage". Billable Amount carries its taka
+  (each account's billable × its own rate); Payment Received carries the
+  taka actually received (payments less refunds, at the rates paid — a
+  record, not USD × today's rate, so the two taka figures don't compare).
+- Agency client page: a **"Payable to Meta"** total under the summaries (what
+  the agency owes Meta on the client's accounts — never the client's due).
 - The per-account table is now a **breakdown**: the same rows down the side,
   the client total, then a column per ad account (released ones tagged).
 - Period cards: "Credit consumed" once switched; **"Paid by client" in USD**

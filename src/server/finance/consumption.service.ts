@@ -2,7 +2,9 @@ import { dec } from '@/lib/money/money'
 import {
   assignedBreakdown,
   assignedPartOf,
+  bdtOf,
   emptyConsumptionClient,
+  receivedBdtOf,
 } from '@/lib/finance/consumption'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { addDays, dhakaDate } from '@/lib/dashboard/periods'
@@ -134,6 +136,8 @@ export async function consumptionBuckets(
       usd_rate: moneyOrNull(r.usd_rate),
       due_bdt: moneyOrNull(r.due_bdt),
       advance_bdt: moneyOrNull(r.advance_bdt),
+      // USD × the account's rate — the same rate the SQL uses for due_bdt.
+      billable_bdt: bdtOf(money(r.billable_usd), r.usd_rate == null ? null : String(r.usd_rate)),
       needs_review: !!r.needs_review,
     }))
     .sort(
@@ -377,6 +381,42 @@ export async function assignedBreakdownFor(
       return { part: assignedPartOf(type, entry?.reference_type ?? null), assigned: String(e.assigned ?? 0) }
     }),
   )
+}
+
+/**
+ * The taka a client actually paid: payments less refunds (PAYBACK), and the
+ * reversals of either, at the rates they were paid at — kept as a record
+ * beside Payment Received (which is in USD). Advance moves and allocations
+ * shift dollars between accounts and carry no new taka.
+ */
+export async function receivedBdtFor(
+  admin: SupabaseClient,
+  organizationId: string,
+  clientId: string,
+): Promise<string> {
+  type Row = { id: string; credit_bdt: Num; debit_bdt: Num }
+  const read = (types: Array<string>, columns: string) =>
+    pagedRpc<Row & { reverses_entry_id?: string | null; reference_type?: string | null; reference_id?: string | null }>(
+      (from, to) =>
+        admin
+          .from('ledger_entries')
+          .select(columns)
+          .eq('organization_id', organizationId)
+          .eq('client_id', clientId)
+          .in('type', types)
+          .order('id')
+          .range(from, to),
+    )
+  const [money_, reversals] = await Promise.all([
+    read(['PAYMENT', 'PAYBACK'], 'id, credit_bdt, debit_bdt'),
+    read(['REVERSAL'], 'id, credit_bdt, debit_bdt, reverses_entry_id, reference_type, reference_id'),
+  ])
+  const ids = new Set(money_.map((r) => r.id))
+  const reversed = reversals.filter((r) => {
+    const original = r.reverses_entry_id ?? (r.reference_type === 'LEDGER_ENTRY' ? r.reference_id : null)
+    return !!original && ids.has(original)
+  })
+  return receivedBdtOf([...money_, ...reversed].map((r) => ({ credit_bdt: r.credit_bdt ?? 0, debit_bdt: r.debit_bdt ?? 0 })))
 }
 
 /** The newest 500 ledger rows matching the filter, scoped to the agency. */

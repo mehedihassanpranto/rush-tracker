@@ -20,7 +20,9 @@ import {
   consumptionLive,
   consumptionTotals,
   listTransactions,
+  receivedBdtFor,
 } from '@/server/finance/consumption.service'
+import { billableBdtOf } from '@/lib/finance/consumption'
 import type {
   AssignedBreakdown,
   ConsumptionBucket,
@@ -75,12 +77,21 @@ export interface ClientConsumption {
 
 async function clientConsumption(organizationId: string, clientId: string): Promise<ClientConsumption> {
   const admin = getSupabaseAdminClient()
-  const [live, clients, buckets] = await Promise.all([
+  const [live, clients, buckets, receivedBdt] = await Promise.all([
     consumptionLive(admin, organizationId),
     consumptionClients(admin, organizationId, clientId),
     consumptionBuckets(admin, organizationId, clientId),
+    receivedBdtFor(admin, organizationId, clientId),
   ])
-  return { live, client: consumptionClientOf(clients, clientId), buckets }
+  return {
+    live,
+    client: {
+      ...consumptionClientOf(clients, clientId),
+      billable_bdt: billableBdtOf(buckets),
+      received_bdt: receivedBdt,
+    },
+    buckets,
+  }
 }
 
 // ---------------------------------------------------------------------------

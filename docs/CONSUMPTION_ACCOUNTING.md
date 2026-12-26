@@ -118,7 +118,13 @@ both ad account pages (owner's addendum, 2026-12-26):
 - **Financial Summary**, in the owner's row order: Payment Received ·
   Billable Amount · Outstanding Due · Advance Payment (both with taka) ·
   Payment Status. The client's pages word the advance "Applied automatically
-  to future usage".
+  to future usage". Billable Amount's taka = Σ each account's billable × its
+  own rate (`billable_bdt`). Payment Received's taka is the record of what
+  was actually paid (`receivedBdtFor()`: PAYMENT − PAYBACK and their
+  reversals, `credit_bdt − debit_bdt`) — at the rates paid, so it is NOT
+  comparable with Billable's taka; compare in USD.
+- **Payable to Meta** (agency client page only): the Meta Due total of the
+  client's accounts, apart from the client's figures.
 - **Breakdown** (`ConsumptionBreakdownTable`): the same rows down the side,
   the client total, then one column per ad account (and "Not tied to an
   account" when it holds money). A released account shows Remaining $0 —

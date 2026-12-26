@@ -51,6 +51,7 @@ import {
 import { AdvanceRequests } from '@/components/shared/advance-requests'
 import { TransactionHistory } from '@/components/shared/transaction-history'
 import { dec, formatBdt, formatCurrencyAmount, formatUsd } from '@/lib/money/money'
+import { StatStrip } from '@/components/shared/stat-strip'
 import { LOW_BALANCE_THRESHOLD, META_DUE_THRESHOLD } from '@/lib/meta/thresholds'
 import { hasPermission } from '@/lib/auth/types'
 import { PERMISSIONS } from '@/lib/permissions/permissions'
@@ -421,6 +422,22 @@ function ClientDetailPage() {
             loading={consumptionLoading}
             unallocatedUsd={unallocated}
           />
+          {/* What the agency owes Meta on this client's accounts — the
+              agency's own obligation, never part of the client's due. This
+              page is agency-only; the client portal never shows it. */}
+          {totalMetaDueUsd != null && (
+            <section aria-label="Payable to Meta" className="space-y-2">
+              <StatStrip
+                stats={[
+                  {
+                    label: 'Payable to Meta',
+                    value: formatUsd(totalMetaDueUsd),
+                    hint: 'Owed by the agency to Meta — not part of this client’s due',
+                  },
+                ]}
+              />
+            </section>
+          )}
         </div>
       ) : (
         financials && (

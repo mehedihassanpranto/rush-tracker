@@ -223,6 +223,9 @@ test('agency client page: credit and billing summaries, per-account table, trans
   await expect(money).toContainText('$20.00')
   await expect(money).toContainText('৳2,400')
   await expect(money).toContainText('Partially paid')
+  // Billable in taka (USD × rate) and the taka actually received, as a record.
+  await expect(money).toContainText('৳8,400')
+  await expect(money).toContainText('৳9,600 received')
 
   const table = page.getByRole('region', { name: 'Ad accounts — credit and billing' })
   await expect(table.getByRole('columnheader', { name: 'Client total' })).toBeVisible()
@@ -269,6 +272,7 @@ test('client portal: dashboard, due page, pay dialog and transactions', async ({
   const clientMoney = page.getByRole('region', { name: 'Financial summary' })
   await expect(clientMoney).toContainText('$10.00')
   await expect(clientMoney).toContainText('Applied automatically to future usage')
+  await expect(clientMoney).toContainText('৳9,600 paid')
   // Client-safe: none of the agency's Meta figures.
   await expect(page.getByText(/Meta Due|Payable to Meta/)).toHaveCount(0)
   await shoot(page, 'client-dashboard')
