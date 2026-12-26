@@ -150,10 +150,15 @@ test.describe('edit any payment', () => {
   })
 
   test('every tab offers Edit, including All', async ({ page }) => {
+    const errors = watchErrors(page)
     await openTab(page, 'All')
     for (const n of [num.approved, num.pending, num.rejected]) {
-      await expect(page.getByRole('button', { name: `Edit ${n}` })).toBeVisible()
+      // A labelled button, not a bare icon (owner, 2026-12-26).
+      await expect(page.getByRole('button', { name: `Edit ${n}` })).toHaveText('Edit')
+      await expect(page.getByRole('button', { name: `Edit ${n}` })).toBeInViewport()
     }
+    await page.screenshot({ path: 'test-results/payment-edit-list-light.png' })
+    expect(errors).toEqual([])
   })
 
   test('the detail page has Edit too, and typing is kept while the page re-renders', async ({ page }) => {
@@ -177,7 +182,11 @@ test.describe('edit any payment', () => {
     await page.setViewportSize({ width: 390, height: 844 })
     await openTab(page, 'All')
     await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'))
-    await page.getByRole('button', { name: `Edit ${num.approved}` }).click()
+    const edit = page.getByRole('button', { name: `Edit ${num.approved}` })
+    await edit.scrollIntoViewIfNeeded()
+    await expect(edit).toHaveText('Edit')
+    await page.screenshot({ path: 'test-results/payment-edit-list-dark-phone.png' })
+    await edit.click()
     const dialog = page.getByRole('dialog')
     await expect(dialog).toBeVisible()
     await page.waitForTimeout(400) // the dialog's 200 ms open animation
